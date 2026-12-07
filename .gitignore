@@ -14,5 +14,7 @@ local.properties
 keystore.properties
 signing.properties
 
-# 构建日志
+# 构建日志与 JVM 崩溃日志（崩溃日志里带本机路径）
 build_log*.txt
+hs_err_pid*.log
+replay_pid*.log
