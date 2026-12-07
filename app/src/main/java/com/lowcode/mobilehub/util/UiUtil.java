@@ -66,4 +66,26 @@ public final class UiUtil {
         String lower = url.toLowerCase();
         return lower.startsWith("http://");
     }
+
+    /** 平板 / 触摸一体机：最小宽度 ≥ 600dp。 */
+    public static boolean isLargeScreen(Context ctx) {
+        return ctx.getResources().getConfiguration().smallestScreenWidthDp >= 600;
+    }
+
+    /** 当前可用宽度（dp），用于判断列数与字号。 */
+    public static int screenWidthDp(Context ctx) {
+        return ctx.getResources().getConfiguration().screenWidthDp;
+    }
+
+    /**
+     * 网页正文缩放百分比。内网低代码系统多是固定宽度的桌面版页面，
+     * 在平板 / 一体机上按屏幕宽度补一点放大，手机保持 100%。
+     */
+    public static int webTextZoom(Context ctx) {
+        if (!Prefs.isTextZoomEnabled() || !isLargeScreen(ctx)) return 100;
+        int w = screenWidthDp(ctx);
+        if (w >= 1000) return 130;
+        if (w >= 800) return 120;
+        return 110;
+    }
 }

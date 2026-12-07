@@ -2,23 +2,27 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="10dp"
+    android:layout_marginBottom="@dimen/conn_card_gap"
     android:background="@drawable/bg_card"
+    android:clickable="true"
+    android:focusable="true"
+    android:foreground="?attr/selectableItemBackground"
     android:gravity="center_vertical"
+    android:minHeight="@dimen/conn_card_min_height"
     android:orientation="horizontal"
-    android:paddingStart="14dp"
-    android:paddingEnd="6dp"
-    android:paddingTop="13dp"
-    android:paddingBottom="13dp">
+    android:paddingStart="@dimen/conn_card_padding_start"
+    android:paddingTop="@dimen/conn_card_padding_v"
+    android:paddingEnd="@dimen/conn_card_padding_end"
+    android:paddingBottom="@dimen/conn_card_padding_v">
 
     <TextView
         android:id="@+id/tv_avatar"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
+        android:layout_width="@dimen/conn_avatar_size"
+        android:layout_height="@dimen/conn_avatar_size"
         android:background="@drawable/bg_avatar"
         android:gravity="center"
         android:textColor="@color/brand"
-        android:textSize="17sp"
+        android:textSize="@dimen/conn_avatar_text"
         android:textStyle="bold" />
 
     <LinearLayout
@@ -41,7 +45,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="@color/ink"
-                android:textSize="15sp"
+                android:textSize="@dimen/conn_name_text"
                 android:textStyle="bold" />
 
             <View
@@ -57,7 +61,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="5dp"
                 android:textColor="@color/ink_tertiary"
-                android:textSize="10.5sp" />
+                android:textSize="@dimen/conn_status_text" />
         </LinearLayout>
 
         <TextView
@@ -68,15 +72,17 @@
             android:ellipsize="middle"
             android:maxLines="1"
             android:textColor="@color/ink_tertiary"
-            android:textSize="11.5sp" />
+            android:textSize="@dimen/conn_url_text" />
     </LinearLayout>
 
     <ImageButton
         android:id="@+id/btn_item_more"
-        android:layout_width="38dp"
-        android:layout_height="38dp"
+        android:layout_width="@dimen/conn_more_touch"
+        android:layout_height="@dimen/conn_more_touch"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/common_more"
+        android:padding="@dimen/conn_card_padding_end"
+        android:scaleType="centerInside"
         android:src="@drawable/ic_more_vert"
         android:tint="@color/ink_tertiary" />
 </LinearLayout>

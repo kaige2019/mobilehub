@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 平板 / 触摸一体机（最小宽度 ≥ 600dp）：整体放大，触控目标 ≥ 48dp -->
+<resources>
+    <dimen name="home_padding_h">28dp</dimen>
+    <dimen name="home_list_padding_h">24dp</dimen>
+    <dimen name="home_title_size">30sp</dimen>
+    <dimen name="home_count_size">14sp</dimen>
+    <dimen name="home_action_size">56dp</dimen>
+    <dimen name="home_action_icon">25dp</dimen>
+    <dimen name="home_action_gap">14dp</dimen>
+    <dimen name="home_bottom_btn_height">62dp</dimen>
+    <dimen name="home_bottom_btn_text">16sp</dimen>
+    <dimen name="home_hint_text">14sp</dimen>
+
+    <dimen name="conn_card_min_height">96dp</dimen>
+    <dimen name="conn_card_padding_v">16dp</dimen>
+    <dimen name="conn_card_padding_start">18dp</dimen>
+    <dimen name="conn_card_padding_end">8dp</dimen>
+    <dimen name="conn_card_gap">14dp</dimen>
+    <dimen name="conn_avatar_size">56dp</dimen>
+    <dimen name="conn_avatar_text">21sp</dimen>
+    <dimen name="conn_name_text">17sp</dimen>
+    <dimen name="conn_url_text">13sp</dimen>
+    <dimen name="conn_status_text">12sp</dimen>
+    <dimen name="conn_more_touch">52dp</dimen>
+    <dimen name="conn_more_icon">24dp</dimen>
+    <dimen name="conn_column_min_width">340dp</dimen>
+    <dimen name="home_content_max_width">1200dp</dimen>
+</resources>

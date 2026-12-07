@@ -11,7 +11,7 @@
         android:layout_height="wrap_content"
         android:background="@color/bg"
         android:orientation="vertical"
-        android:paddingHorizontal="18dp"
+        android:paddingHorizontal="@dimen/home_padding_h"
         android:paddingBottom="10dp">
 
         <LinearLayout
@@ -33,7 +33,7 @@
                     android:letterSpacing="-0.01"
                     android:text="@string/home_title"
                     android:textColor="@color/ink"
-                    android:textSize="24sp"
+                    android:textSize="@dimen/home_title_size"
                     android:textStyle="bold" />
 
                 <TextView
@@ -42,40 +42,40 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:textColor="@color/ink_tertiary"
-                    android:textSize="12.5sp" />
+                    android:textSize="@dimen/home_count_size" />
             </LinearLayout>
 
             <FrameLayout
                 android:id="@+id/btn_settings"
-                android:layout_width="42dp"
-                android:layout_height="42dp"
+                android:layout_width="@dimen/home_action_size"
+                android:layout_height="@dimen/home_action_size"
                 android:background="@drawable/bg_iconbtn"
                 android:contentDescription="@string/settings_title">
 
                 <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="@dimen/home_action_icon"
+                    android:layout_height="@dimen/home_action_icon"
                     android:layout_gravity="center"
+                    android:contentDescription="@string/settings_title"
                     android:src="@drawable/ic_settings"
-                    android:tint="@color/ink_secondary"
-                    android:contentDescription="@string/settings_title" />
+                    android:tint="@color/ink_secondary" />
             </FrameLayout>
 
             <FrameLayout
                 android:id="@+id/btn_add"
-                android:layout_width="42dp"
-                android:layout_height="42dp"
-                android:layout_marginStart="10dp"
+                android:layout_width="@dimen/home_action_size"
+                android:layout_height="@dimen/home_action_size"
+                android:layout_marginStart="@dimen/home_action_gap"
                 android:background="@drawable/bg_iconbtn_primary"
                 android:contentDescription="@string/home_add">
 
                 <ImageView
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="@dimen/home_action_icon"
+                    android:layout_height="@dimen/home_action_icon"
                     android:layout_gravity="center"
+                    android:contentDescription="@string/home_add"
                     android:src="@drawable/ic_add"
-                    android:tint="#FFFFFF"
-                    android:contentDescription="@string/home_add" />
+                    android:tint="#FFFFFF" />
             </FrameLayout>
         </LinearLayout>
     </LinearLayout>
@@ -86,7 +86,7 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:clipToPadding="false"
-        android:paddingHorizontal="16dp"
+        android:paddingHorizontal="@dimen/home_list_padding_h"
         android:scrollbars="none">
 
         <LinearLayout
@@ -120,9 +120,9 @@
                         android:layout_width="40dp"
                         android:layout_height="40dp"
                         android:layout_gravity="center"
+                        android:contentDescription="@string/home_empty_title"
                         android:src="@drawable/ic_wifi"
-                        android:tint="@color/brand"
-                        android:contentDescription="@string/home_empty_title" />
+                        android:tint="@color/brand" />
                 </FrameLayout>
 
                 <TextView
@@ -143,7 +143,7 @@
                     android:paddingHorizontal="28dp"
                     android:text="@string/home_empty_desc"
                     android:textColor="@color/ink_secondary"
-                    android:textSize="13sp" />
+                    android:textSize="@dimen/home_hint_text" />
             </LinearLayout>
 
             <TextView
@@ -157,7 +157,7 @@
                 android:padding="16dp"
                 android:text="@string/home_scan_tip"
                 android:textColor="@color/ink_secondary"
-                android:textSize="12.5sp"
+                android:textSize="@dimen/home_hint_text"
                 android:visibility="gone" />
         </LinearLayout>
     </ScrollView>
@@ -167,43 +167,43 @@
         android:layout_height="wrap_content"
         android:background="@color/surface"
         android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
+        android:paddingHorizontal="@dimen/home_list_padding_h"
         android:paddingTop="10dp"
         android:paddingBottom="14dp">
 
         <com.google.android.material.button.MaterialButton
+            xmlns:app="http://schemas.android.com/apk/res-auto"
             android:id="@+id/btn_scan_lan"
             android:layout_width="0dp"
-            android:layout_height="52dp"
+            android:layout_height="@dimen/home_bottom_btn_height"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
-            android:text="@string/home_scan_lan"
-            app:backgroundTint="@color/brand_light"
-            app:cornerRadius="14dp"
-            android:textColor="@color/brand"
-            android:textSize="14sp"
-            android:textStyle="bold"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:minWidth="0dp"
+            android:text="@string/home_scan_lan"
+            android:textColor="@color/brand"
+            android:textSize="@dimen/home_bottom_btn_text"
+            android:textStyle="bold"
             android:visibility="gone"
-            xmlns:app="http://schemas.android.com/apk/res-auto" />
+            app:backgroundTint="@color/brand_light"
+            app:cornerRadius="14dp" />
 
         <com.google.android.material.button.MaterialButton
+            xmlns:app="http://schemas.android.com/apk/res-auto"
             android:id="@+id/btn_add_bottom"
             android:layout_width="0dp"
-            android:layout_height="52dp"
+            android:layout_height="@dimen/home_bottom_btn_height"
             android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:text="@string/home_add"
-            app:backgroundTint="@color/brand"
-            app:cornerRadius="14dp"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:minWidth="0dp"
-            xmlns:app="http://schemas.android.com/apk/res-auto" />
+            android:text="@string/home_add"
+            android:textColor="#FFFFFF"
+            android:textSize="@dimen/home_bottom_btn_text"
+            android:textStyle="bold"
+            app:backgroundTint="@color/brand"
+            app:cornerRadius="14dp" />
     </LinearLayout>
 </LinearLayout>

@@ -24,6 +24,10 @@ public final class Prefs {
     public static final String KEY_TITLE = "app_title";
     public static final String KEY_UPDATE_CHECKED_AT = "update_checked_at";
     public static final String KEY_SCAN_VISIBLE = "scan_entry_visible";
+    /** 大屏上放大网页正文（默认开）。 */
+    public static final String KEY_TEXT_ZOOM = "web_text_zoom";
+    /** 沉浸全屏，隐藏系统栏（默认关，适合公共触摸屏）。 */
+    public static final String KEY_FULLSCREEN = "immersive_fullscreen";
 
     private Prefs() {
     }
@@ -123,6 +127,24 @@ public final class Prefs {
 
     public static void setUpdateCheckedAt(long at) {
         s().edit().putLong(KEY_UPDATE_CHECKED_AT, at).apply();
+    }
+
+    /** 平板 / 一体机上是否放大网页正文，默认开。 */
+    public static boolean isTextZoomEnabled() {
+        return s().getBoolean(KEY_TEXT_ZOOM, true);
+    }
+
+    public static void setTextZoomEnabled(boolean enabled) {
+        s().edit().putBoolean(KEY_TEXT_ZOOM, enabled).apply();
+    }
+
+    /** 是否隐藏系统栏（沉浸全屏），默认关。 */
+    public static boolean isFullscreenEnabled() {
+        return s().getBoolean(KEY_FULLSCREEN, false);
+    }
+
+    public static void setFullscreenEnabled(boolean enabled) {
+        s().edit().putBoolean(KEY_FULLSCREEN, enabled).apply();
     }
 
     /** 清理会话相关的数据，用于“退出登录 / 切换服务器”。 */

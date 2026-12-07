@@ -114,4 +114,11 @@
     <string name="conn_delete_title">删除连接</string>
     <string name="conn_delete_msg">确定删除「%1$s」？只移除本地记录，不影响服务器。</string>
     <string name="conn_deleted">已删除</string>
+
+    <!-- 触摸屏适配 -->
+    <string name="settings_touch_group">触摸屏适配</string>
+    <string name="settings_text_zoom">大屏字号放大</string>
+    <string name="settings_text_zoom_desc">在平板、触摸一体机上把网页正文放大，小屏不受影响</string>
+    <string name="settings_fullscreen">沉浸全屏</string>
+    <string name="settings_fullscreen_desc">隐藏状态栏与导航栏，避免公共触摸屏被误退出；向下滑动可临时唤出</string>
 </resources>

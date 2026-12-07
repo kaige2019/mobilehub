@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 手机默认尺寸。平板 / 触摸一体机见 values-sw600dp/dimens.xml -->
+<resources>
+    <!-- 首页 -->
+    <dimen name="home_padding_h">18dp</dimen>
+    <dimen name="home_list_padding_h">16dp</dimen>
+    <dimen name="home_title_size">24sp</dimen>
+    <dimen name="home_count_size">12.5sp</dimen>
+    <dimen name="home_action_size">48dp</dimen>
+    <dimen name="home_action_icon">21dp</dimen>
+    <dimen name="home_action_gap">10dp</dimen>
+    <dimen name="home_bottom_btn_height">52dp</dimen>
+    <dimen name="home_bottom_btn_text">14sp</dimen>
+    <dimen name="home_hint_text">12.5sp</dimen>
+
+    <!-- 连接卡片 -->
+    <dimen name="conn_card_min_height">76dp</dimen>
+    <dimen name="conn_card_padding_v">13dp</dimen>
+    <dimen name="conn_card_padding_start">14dp</dimen>
+    <dimen name="conn_card_padding_end">6dp</dimen>
+    <dimen name="conn_card_gap">10dp</dimen>
+    <dimen name="conn_avatar_size">44dp</dimen>
+    <dimen name="conn_avatar_text">17sp</dimen>
+    <dimen name="conn_name_text">15sp</dimen>
+    <dimen name="conn_url_text">11.5sp</dimen>
+    <dimen name="conn_status_text">10.5sp</dimen>
+    <dimen name="conn_more_touch">44dp</dimen>
+    <dimen name="conn_more_icon">20dp</dimen>
+    <!-- 多列布局时单列最小宽度：屏宽不足则退回单列 -->
+    <dimen name="conn_column_min_width">300dp</dimen>
+    <!-- 内容区最大宽度，避免大屏上文字被拉成长条 -->
+    <dimen name="home_content_max_width">720dp</dimen>
+</resources>

@@ -7,6 +7,7 @@ import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
@@ -15,6 +16,9 @@ import android.os.Environment;
 import android.text.TextUtils;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
 import android.webkit.GeolocationPermissions;
@@ -86,7 +90,8 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
         errorView = findViewById(R.id.error_view);
         webView = findViewById(R.id.web_view);
 
-        header.setPadding(0, UiUtil.statusBarHeight(this), 0, 0);
+        header.setPadding(0, Prefs.isFullscreenEnabled() ? 0 : UiUtil.statusBarHeight(this), 0, 0);
+        applyFullscreen();
 
         ImageButton btnBack = findViewById(R.id.btn_back);
         ImageButton btnMore = findViewById(R.id.btn_more);
@@ -136,6 +141,41 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
 
     // ---------------- WebView 配置 ----------------
 
+    /**
+     * 沉浸全屏：公共触摸屏上隐藏状态栏与导航栏，防止被误触点走。
+     * 用户从屏幕边缘上滑可临时唤出系统栏（IMMERSIVE_STICKY 行为）。
+     */
+    private void applyFullscreen() {
+        if (!Prefs.isFullscreenEnabled()) return;
+        Window w = getWindow();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            w.setDecorFitsSystemWindows(false);
+            WindowInsetsController c = w.getInsetsController();
+            if (c != null) {
+                c.hide(WindowInsets.Type.systemBars());
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            w.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN);
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // 旋转后状态栏高度与屏宽都变了，顶栏留白和网页字号要重算
+        header.setPadding(0, Prefs.isFullscreenEnabled() ? 0 : UiUtil.statusBarHeight(this), 0, 0);
+        if (webView != null) {
+            webView.getSettings().setTextZoom(UiUtil.webTextZoom(this));
+        }
+    }
+
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     private void setupWebView() {
         WebSettings s = webView.getSettings();
@@ -146,6 +186,15 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
         s.setSupportMultipleWindows(false);
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
+
+        // ---- 触摸屏 / 大屏适配 ----
+        // 双指缩放 + 双击缩放；隐藏系统自带的 +- 悬浮控件（遮挡内网页面）
+        s.setSupportZoom(true);
+        s.setBuiltInZoomControls(true);
+        s.setDisplayZoomControls(false);
+        s.setTextZoom(UiUtil.webTextZoom(this));
+        s.setMinimumFontSize(0);
+        s.setDefaultTextEncodingName("UTF-8");
         s.setAllowFileAccess(true);
         s.setAllowContentAccess(true);
         s.setMediaPlaybackRequiresUserGesture(false);

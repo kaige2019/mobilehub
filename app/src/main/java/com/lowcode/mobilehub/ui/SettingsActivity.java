@@ -71,12 +71,38 @@ public class SettingsActivity extends AppCompatActivity {
         });
         ((View) findViewById(R.id.row_lock)).setOnClickListener(v -> swLock.setChecked(!swLock.isChecked()));
 
+        bindTouchOptions();
+
         TextView tvAbout = findViewById(R.id.tv_about);
         tvAbout.setText("应用：" + getString(R.string.app_name)
                 + "\n版本：" + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")"
                 + "\n包名：" + BuildConfig.APPLICATION_ID
                 + "\n支持：Android " + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N ? "7.0+" : "7.0+")
                 + "\n说明：本项目为自研通用 Web 应用容器，用于技术研究与私有化部署验证。");
+    }
+
+    /** 触摸屏适配：大屏字号放大、沉浸全屏。 */
+    private void bindTouchOptions() {
+        final SwitchMaterial swTextZoom = findViewById(R.id.sw_text_zoom);
+        swTextZoom.setChecked(Prefs.isTextZoomEnabled());
+        swTextZoom.setOnCheckedChangeListener((btn, checked) -> {
+            Prefs.setTextZoomEnabled(checked);
+            Toast.makeText(this, checked ? "已在平板/一体机上放大网页正文" : "已恢复网页原始字号",
+                    Toast.LENGTH_SHORT).show();
+        });
+        findViewById(R.id.row_text_zoom).setOnClickListener(v ->
+                swTextZoom.setChecked(!swTextZoom.isChecked()));
+
+        final SwitchMaterial swFullscreen = findViewById(R.id.sw_fullscreen);
+        swFullscreen.setChecked(Prefs.isFullscreenEnabled());
+        swFullscreen.setOnCheckedChangeListener((btn, checked) -> {
+            Prefs.setFullscreenEnabled(checked);
+            Toast.makeText(this,
+                    checked ? "已开启沉浸全屏，重新进入系统页面后生效" : "已关闭沉浸全屏",
+                    Toast.LENGTH_SHORT).show();
+        });
+        findViewById(R.id.row_fullscreen).setOnClickListener(v ->
+                swFullscreen.setChecked(!swFullscreen.isChecked()));
     }
 
     private void clearCache() {

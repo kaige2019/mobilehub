@@ -1,4 +1,4 @@
-# MobileHub 一键发布脚本
+﻿# MobileHub 一键发布脚本
 # 用法：powershell -ExecutionPolicy Bypass -File .\release.ps1 -Notes "本次更新说明"
 # 作用：构建 -> 校验签名 -> 复制 APK 到 apk/ -> 重写 latest.json -> 提交并推送到 GitHub
 

@@ -1,12 +1,15 @@
 package com.lowcode.mobilehub.ui;
 
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
@@ -29,14 +32,20 @@ import java.util.Set;
 /**
  * 首页：局域网内已添加的系统列表。点一个进一个，不再有单一服务器地址的概念。
  * 「扫描局域网」是隐藏入口：在标题上连续点 6 下才出现，本次运行有效。
+ *
+ * 屏幕适配：手机单列，平板 / 触摸一体机按可用宽度自动排 2~3 列；旋转屏幕不重建 Activity，
+ * 只重排列表并保留滚动位置与探测状态。
  */
 public class HomeActivity extends AppCompatActivity {
 
     private static final int UNLOCK_TAPS = 6;
     private static final long TAP_GAP_MS = 1500L;
+    /** 单屏最多排几列，再多每列会窄到不好点。 */
+    private static final int MAX_COLUMNS = 3;
 
     private LinearLayout header;
     private LinearLayout listContainer;
+    private ScrollView scroll;
     private View emptyView;
     private TextView tvCount;
     private TextView tvScanHint;
@@ -58,13 +67,13 @@ public class HomeActivity extends AppCompatActivity {
 
         header = findViewById(R.id.ll_header);
         listContainer = findViewById(R.id.list_container);
+        scroll = findViewById(R.id.scroll);
         emptyView = findViewById(R.id.empty_view);
         tvCount = findViewById(R.id.tv_count);
         tvScanHint = findViewById(R.id.btn_scan_hint);
         btnScanLan = findViewById(R.id.btn_scan_lan);
 
-        header.setPadding(UiUtil.dp(this, 18), UiUtil.statusBarHeight(this) + UiUtil.dp(this, 12),
-                UiUtil.dp(this, 18), UiUtil.dp(this, 10));
+        applyInsets();
 
         findViewById(R.id.btn_add).setOnClickListener(v -> openAdd(null));
         findViewById(R.id.btn_add_bottom).setOnClickListener(v -> openAdd(null));
@@ -76,6 +85,21 @@ public class HomeActivity extends AppCompatActivity {
         findViewById(R.id.hd_title).setOnClickListener(v -> onTitleTap());
 
         applyGate();
+    }
+
+    /** 状态栏高度随横竖屏变化，每次配置变化都要重算。 */
+    private void applyInsets() {
+        int padH = getResources().getDimensionPixelSize(R.dimen.home_padding_h);
+        header.setPadding(padH, UiUtil.statusBarHeight(this) + UiUtil.dp(this, 12), padH, UiUtil.dp(this, 10));
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyInsets();
+        int savedY = scroll.getScrollY();
+        render();
+        scroll.post(() -> scroll.scrollTo(0, savedY));
     }
 
     // ---------------- 隐藏入口 ----------------
@@ -118,6 +142,23 @@ public class HomeActivity extends AppCompatActivity {
         }
     }
 
+    // ---------------- 列数计算 ----------------
+
+    /**
+     * 按可用宽度决定列数：手机竖屏 1 列；平板竖屏 2 列；平板横屏 / 一体机 2~3 列。
+     * 用 values-sw600dp 的 dimens 时，一体机上单列最小宽度会自动放大，列数随之减少。
+     */
+    private int columns() {
+        int widthDp = getResources().getConfiguration().screenWidthDp;
+        float density = getResources().getDisplayMetrics().density;
+        int padDp = Math.round(getResources().getDimension(R.dimen.home_list_padding_h) / density);
+        int minColDp = Math.round(getResources().getDimension(R.dimen.conn_column_min_width) / density);
+        int gapDp = Math.round(getResources().getDimension(R.dimen.conn_card_gap) / density);
+        int available = widthDp - padDp * 2;
+        int cols = (available + gapDp) / (minColDp + gapDp);
+        return Math.max(1, Math.min(cols, MAX_COLUMNS));
+    }
+
     // ---------------- 渲染 ----------------
 
     private void render() {
@@ -131,12 +172,54 @@ public class HomeActivity extends AppCompatActivity {
                 ? getString(R.string.home_count_empty)
                 : getString(R.string.home_count, items.size()));
 
+        if (items.isEmpty()) return;
+
         LayoutInflater inflater = LayoutInflater.from(this);
-        for (Connection c : items) {
-            View row = inflater.inflate(R.layout.item_connection, listContainer, false);
-            bindRow(row, c);
-            listContainer.addView(row);
+        int cols = columns();
+        if (cols <= 1) {
+            for (Connection c : items) {
+                View row = inflater.inflate(R.layout.item_connection, listContainer, false);
+                bindRow(row, c);
+                listContainer.addView(row);
+            }
+            return;
         }
+
+        int gap = getResources().getDimensionPixelSize(R.dimen.conn_card_gap);
+        LinearLayout rowBox = null;
+        for (int i = 0; i < items.size(); i++) {
+            int col = i % cols;
+            if (col == 0) {
+                rowBox = new LinearLayout(this);
+                rowBox.setOrientation(LinearLayout.HORIZONTAL);
+                rowBox.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                listContainer.addView(rowBox);
+            }
+            View card = inflater.inflate(R.layout.item_connection, rowBox, false);
+            bindRow(card, items.get(i));
+            card.setLayoutParams(cellParams(col, cols, gap));
+            rowBox.addView(card);
+        }
+
+        // 末行不足一列时补占位，避免最后一张卡片被拉宽
+        int remainder = items.size() % cols;
+        if (rowBox != null && remainder != 0) {
+            for (int k = remainder; k < cols; k++) {
+                View spacer = new View(this);
+                spacer.setLayoutParams(cellParams(k, cols, gap));
+                rowBox.addView(spacer);
+            }
+        }
+    }
+
+    private LinearLayout.LayoutParams cellParams(int col, int cols, int gap) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.bottomMargin = gap;
+        lp.setMarginStart(col == 0 ? 0 : gap / 2);
+        lp.setMarginEnd(col == cols - 1 ? 0 : gap / 2);
+        return lp;
     }
 
     private void bindRow(View row, final Connection c) {
@@ -169,6 +252,11 @@ public class HomeActivity extends AppCompatActivity {
         }
 
         row.setOnClickListener(v -> openConnection(c));
+        // 触摸屏上长按卡片比点小按钮更好按，两种方式都保留
+        row.setOnLongClickListener(v -> {
+            showRowMenu(more, c);
+            return true;
+        });
         more.setOnClickListener(v -> showRowMenu(v, c));
     }
 
