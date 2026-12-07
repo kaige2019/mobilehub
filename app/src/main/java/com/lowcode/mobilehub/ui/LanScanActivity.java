@@ -4,12 +4,14 @@ import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.button.MaterialButton;
@@ -17,22 +19,36 @@ import com.lowcode.mobilehub.R;
 import com.lowcode.mobilehub.data.ConnectionStore;
 import com.lowcode.mobilehub.model.Connection;
 import com.lowcode.mobilehub.net.LanScanner;
+import com.lowcode.mobilehub.util.Prefs;
 import com.lowcode.mobilehub.util.UiUtil;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 局域网扫描：自动发现同网段内跑着 Web 服务的主机，一键加入连接列表。
+ * 局域网扫描：可勾选多个网段，自动发现跑着 Web 服务的主机，一键加入连接列表。
  */
 public class LanScanActivity extends AppCompatActivity {
+
+    /** 网段选项。本机网段自动补进来，不写入用户配置。 */
+    private static class Net {
+        final String prefix;
+        final boolean local;
+
+        Net(String prefix, boolean local) {
+            this.prefix = prefix;
+            this.local = local;
+        }
+    }
 
     private TextView tvStatus;
     private ProgressBar progress;
     private LinearLayout listContainer;
     private View emptyView;
     private MaterialButton btnAddAll;
+    private LinearLayout subnetContainer;
 
+    private final List<Net> nets = new ArrayList<>();
     private final List<LanScanner.Found> found = new ArrayList<>();
     private final List<String> addedUrls = new ArrayList<>();
 
@@ -50,13 +66,160 @@ public class LanScanActivity extends AppCompatActivity {
         listContainer = findViewById(R.id.list_container);
         emptyView = findViewById(R.id.empty_view);
         btnAddAll = findViewById(R.id.btn_add_all);
+        subnetContainer = findViewById(R.id.subnet_container);
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         findViewById(R.id.btn_rescan).setOnClickListener(v -> startScan());
         btnAddAll.setOnClickListener(v -> addAll());
 
+        loadNets();
+        renderSubnets();
         startScan();
     }
+
+    // ---------------- 网段选择 ----------------
+
+    private void loadNets() {
+        nets.clear();
+        String local = LanScanner.subnetOf(LanScanner.localIpv4(this));
+        if (!TextUtils.isEmpty(local)) {
+            nets.add(new Net(local, true));
+        }
+        for (String p : Prefs.getScanSubnets()) {
+            if (TextUtils.isEmpty(local) || !p.equals(local)) {
+                nets.add(new Net(p, false));
+            }
+        }
+    }
+
+    private void renderSubnets() {
+        subnetContainer.removeAllViews();
+        int gap = UiUtil.dp(this, 8);
+        for (final Net net : nets) {
+            View chip = buildChip(net);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = gap;
+            subnetContainer.addView(chip, lp);
+        }
+        subnetContainer.addView(buildAddChip(), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private View buildChip(final Net net) {
+        final TextView tv = new TextView(this);
+        String label = net.local
+                ? getString(R.string.scan_lan_subnet_local, LanScanner.prettySubnet(net.prefix))
+                : LanScanner.prettySubnet(net.prefix);
+        tv.setText(label);
+        tv.setTextSize(12.5f);
+        tv.setPadding(UiUtil.dp(this, 12), UiUtil.dp(this, 7),
+                UiUtil.dp(this, 12), UiUtil.dp(this, 7));
+        tv.setBackgroundResource(R.drawable.bg_subnet_chip);
+        tv.setSelected(Prefs.isSubnetSelected(net.prefix));
+        tv.setTextColor(tv.isSelected() ? getColor(R.color.brand) : getColor(R.color.ink_secondary));
+
+        tv.setOnClickListener(v -> {
+            boolean on = !tv.isSelected();
+            tv.setSelected(on);
+            tv.setTextColor(on ? getColor(R.color.brand) : getColor(R.color.ink_secondary));
+            if (!net.local) Prefs.setSubnetSelected(net.prefix, on);
+        });
+
+        if (!net.local) {
+            tv.setOnLongClickListener(v -> {
+                confirmRemove(net);
+                return true;
+            });
+        }
+        return tv;
+    }
+
+    private View buildAddChip() {
+        TextView tv = new TextView(this);
+        tv.setText(R.string.scan_lan_subnet_add);
+        tv.setTextSize(12.5f);
+        tv.setTextColor(getColor(R.color.ink_secondary));
+        tv.setPadding(UiUtil.dp(this, 12), UiUtil.dp(this, 7),
+                UiUtil.dp(this, 12), UiUtil.dp(this, 7));
+        tv.setBackgroundResource(R.drawable.bg_subnet_chip);
+        tv.setOnClickListener(v -> promptAddSubnet());
+        return tv;
+    }
+
+    /** 添加自定义网段：192.168.70.0 / 192.168.70 / 192.168.70.x 都可以。 */
+    private void promptAddSubnet() {
+        final EditText et = new EditText(this);
+        et.setSingleLine(true);
+        et.setHint("192.168.70.0");
+        et.setTextColor(getColor(R.color.ink));
+
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        int pad = UiUtil.dp(this, 20);
+        box.setPadding(pad, UiUtil.dp(this, 8), pad, 0);
+        box.addView(et, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.scan_lan_subnet_add_title)
+                .setMessage(R.string.scan_lan_subnet_add_tip)
+                .setView(box)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    String raw = et.getText().toString();
+                    String prefix = LanScanner.normalizePrefix(raw);
+                    if (prefix == null) {
+                        UiUtil.toast(this, getString(R.string.scan_lan_subnet_bad));
+                        return;
+                    }
+                    for (Net n : nets) {
+                        if (n.prefix.equals(prefix)) {
+                            UiUtil.toast(this, getString(R.string.scan_lan_subnet_exists));
+                            return;
+                        }
+                    }
+                    List<String> saved = Prefs.getScanSubnets();
+                    if (!saved.contains(prefix)) {
+                        saved.add(prefix);
+                        Prefs.setScanSubnets(saved);
+                    }
+                    Prefs.setSubnetSelected(prefix, true);
+                    nets.add(new Net(prefix, false));
+                    renderSubnets();
+                    UiUtil.toast(this, getString(R.string.scan_lan_subnet_added,
+                            LanScanner.prettySubnet(prefix)));
+                })
+                .show();
+    }
+
+    private void confirmRemove(final Net net) {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.scan_lan_subnet_remove_title)
+                .setMessage(getString(R.string.scan_lan_subnet_remove_msg,
+                        LanScanner.prettySubnet(net.prefix)))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    List<String> saved = Prefs.getScanSubnets();
+                    saved.remove(net.prefix);
+                    Prefs.setScanSubnets(saved);
+                    nets.remove(net);
+                    renderSubnets();
+                    UiUtil.toast(this, getString(R.string.scan_lan_subnet_removed,
+                            LanScanner.prettySubnet(net.prefix)));
+                })
+                .show();
+    }
+
+    private List<String> selectedPrefixes() {
+        List<String> out = new ArrayList<>();
+        for (Net n : nets) {
+            if (Prefs.isSubnetSelected(n.prefix)) out.add(n.prefix);
+        }
+        return out;
+    }
+
+    // ---------------- 扫描 ----------------
 
     private void startScan() {
         String ip = LanScanner.localIpv4(this);
@@ -66,22 +229,29 @@ public class LanScanActivity extends AppCompatActivity {
             return;
         }
 
+        final List<String> targets = selectedPrefixes();
+        if (targets.isEmpty()) {
+            UiUtil.toast(this, getString(R.string.scan_lan_none_selected));
+            return;
+        }
+
         found.clear();
         addedUrls.clear();
         listContainer.removeAllViews();
         emptyView.setVisibility(View.GONE);
         progress.setProgress(0);
+        btnAddAll.setEnabled(false);
 
-        final String subnet = LanScanner.subnetOf(ip) + ".x";
         tvStatus.setText(getString(R.string.scan_lan_starting));
 
-        LanScanner.scan(this, new LanScanner.Listener() {
+        LanScanner.scan(this, targets, new LanScanner.Listener() {
             @Override
             public void onProgress(final int done, final int total) {
                 runOnUiThread(() -> {
                     if (isFinishing()) return;
                     progress.setProgress((int) (done * 100L / total));
-                    tvStatus.setText(getString(R.string.scan_lan_scanning, subnet, done, total));
+                    tvStatus.setText(getString(R.string.scan_lan_scanning_multi,
+                            targets.size(), done, total));
                 });
             }
 
@@ -149,7 +319,7 @@ public class LanScanActivity extends AppCompatActivity {
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
                 android.widget.FrameLayout.LayoutParams.WRAP_CONTENT));
 
-        new androidx.appcompat.app.AlertDialog.Builder(this)
+        new AlertDialog.Builder(this)
                 .setTitle(R.string.scan_lan_name_title)
                 .setMessage(R.string.scan_lan_name_tip)
                 .setView(box)

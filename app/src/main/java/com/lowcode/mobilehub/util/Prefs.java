@@ -5,6 +5,10 @@ import android.content.SharedPreferences;
 import android.text.TextUtils;
 
 import com.lowcode.mobilehub.App;
+import com.lowcode.mobilehub.net.LanScanner;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 轻量配置中心。所有可持久化的运行参数集中在这里，避免散落在各 Activity。
@@ -32,6 +36,14 @@ public final class Prefs {
     public static final String KEY_CAROUSEL_INTERVAL = "carousel_interval_sec";
     /** 首页是否显示看板轮播入口（默认关，需用户主动开启）。 */
     public static final String KEY_SHOW_CAROUSEL = "show_carousel_entry";
+    /** 要扫描的网段列表（逗号分隔，形如 192.168.1.0）。 */
+    public static final String KEY_SCAN_SUBNETS = "scan_subnets";
+    /** 被取消勾选的网段（逗号分隔）。 */
+    public static final String KEY_SCAN_SUBNETS_OFF = "scan_subnets_off";
+
+    /** 出厂默认网段：用户指定的几条，加本机网段由扫描页自动补。 */
+    public static final String DEFAULT_SCAN_SUBNETS =
+            "192.168.1.0,192.168.50.0,192.168.60.0,172.39.0.0,172.40.0.0";
 
     private Prefs() {
     }
@@ -167,6 +179,62 @@ public final class Prefs {
 
     public static void setShowCarousel(boolean show) {
         s().edit().putBoolean(KEY_SHOW_CAROUSEL, show).apply();
+    }
+
+    // ---------------- 局域网扫描网段 ----------------
+
+    /** 全部网段，保持用户排序；首次使用取默认值。 */
+    public static List<String> getScanSubnets() {
+        String raw = s().getString(KEY_SCAN_SUBNETS, DEFAULT_SCAN_SUBNETS);
+        List<String> list = new ArrayList<>();
+        for (String part : raw.split(",")) {
+            String n = LanScanner.normalizePrefix(part);
+            if (n != null && !list.contains(n)) list.add(n);
+        }
+        return list;
+    }
+
+    public static void setScanSubnets(List<String> subnets) {
+        StringBuilder sb = new StringBuilder();
+        if (subnets != null) {
+            for (String p : subnets) {
+                String n = LanScanner.normalizePrefix(p);
+                if (n == null) continue;
+                if (sb.length() > 0) sb.append(',');
+                sb.append(n);
+            }
+        }
+        s().edit().putString(KEY_SCAN_SUBNETS, sb.toString()).apply();
+    }
+
+    public static boolean isSubnetSelected(String prefix) {
+        String off = s().getString(KEY_SCAN_SUBNETS_OFF, "");
+        for (String part : off.split(",")) {
+            String n = LanScanner.normalizePrefix(part);
+            if (n != null && n.equals(prefix)) return false;
+        }
+        return true;
+    }
+
+    public static void setSubnetSelected(String prefix, boolean selected) {
+        String n = LanScanner.normalizePrefix(prefix);
+        if (n == null) return;
+        List<String> off = new ArrayList<>();
+        for (String part : s().getString(KEY_SCAN_SUBNETS_OFF, "").split(",")) {
+            String o = LanScanner.normalizePrefix(part);
+            if (o != null && !off.contains(o)) off.add(o);
+        }
+        if (selected) {
+            off.remove(n);
+        } else if (!off.contains(n)) {
+            off.add(n);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String o : off) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(o);
+        }
+        s().edit().putString(KEY_SCAN_SUBNETS_OFF, sb.toString()).apply();
     }
 
     /** 清理会话相关的数据，用于“退出登录 / 切换服务器”。 */

@@ -42,8 +42,8 @@ import javax.net.ssl.X509TrustManager;
 public final class LanScanner {
 
     public static final int[] DEFAULT_PORTS = {80, 8080, 8000, 5000, 443, 8888};
-    private static final int CONNECT_TIMEOUT_MS = 220;
-    private static final int THREADS = 96;
+    private static final int CONNECT_TIMEOUT_MS = 300;
+    private static final int THREADS = 128;
 
     private static final AtomicBoolean cancelled = new AtomicBoolean(false);
     private static ExecutorService pool;
@@ -51,6 +51,8 @@ public final class LanScanner {
     public static class Found {
         public final String ip;
         public final int port;
+        /** 命中主机所属网段（前三段）。 */
+        public String subnet = "";
         /** 从页面 <title> 里取到的建议名称，取不到时为空串。 */
         public String title = "";
 
@@ -135,50 +137,108 @@ public final class LanScanner {
         return idx > 0 ? ip.substring(0, idx) : null;
     }
 
+    /**
+     * 把用户填的网段统一成「前三段」形式，例如 192.168.70.0 / 192.168.70 / 192.168.70.x / 192.168.70.0/24
+     * 都归一化成 192.168.70。非法返回 null。
+     */
+    public static String normalizePrefix(String raw) {
+        if (raw == null) return null;
+        String s = raw.trim();
+        if (s.isEmpty()) return null;
+        int slash = s.indexOf('/');
+        if (slash > 0) s = s.substring(0, slash).trim();
+        s = s.replace('。', '.').replace('，', '.');
+        String[] parts = s.split("\\.");
+        if (parts.length == 4) {
+            // 允许带第 4 段，但只取前三段
+            s = parts[0] + "." + parts[1] + "." + parts[2];
+            parts = s.split("\\.");
+        }
+        if (parts.length != 3) return null;
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            String t = p.trim();
+            if (t.isEmpty() || t.length() > 3) return null;
+            for (int i = 0; i < t.length(); i++) {
+                if (!Character.isDigit(t.charAt(i))) return null;
+            }
+            int v = Integer.parseInt(t);
+            if (v < 0 || v > 255) return null;
+            if (sb.length() > 0) sb.append('.');
+            sb.append(v);
+        }
+        return sb.length() == 0 ? null : sb.toString();
+    }
+
+    /** 网段展示用：192.168.70 → 192.168.70.0/24。 */
+    public static String prettySubnet(String prefix) {
+        return prefix == null ? "" : prefix + ".0/24";
+    }
+
+    /** 单网段扫描（兼容旧调用）：扫本机所在网段。 */
     public static void scan(final Context ctx, final Listener listener) {
+        String local = subnetOf(localIpv4(ctx));
+        List<String> one = new ArrayList<>();
+        if (local != null) one.add(local);
+        scan(ctx, one, listener);
+    }
+
+    /**
+     * 多网段扫描：对每个网段的前三段做 254 个地址 × 常见 Web 端口并发探测。
+     * 跨网段能不能扫到取决于本机到该网段是否有路由（同一三层网关放行）。
+     */
+    public static void scan(final Context ctx, final List<String> prefixes, final Listener listener) {
         cancel();
         cancelled.set(false);
 
-        final String local = localIpv4(ctx);
-        final String subnet = subnetOf(local);
-        if (subnet == null) {
+        final List<String> subnets = new ArrayList<>();
+        if (prefixes != null) {
+            for (String p : prefixes) {
+                String n = normalizePrefix(p);
+                if (n != null && !subnets.contains(n)) subnets.add(n);
+            }
+        }
+        if (subnets.isEmpty()) {
             listener.onFinished(Collections.emptyList());
             return;
         }
 
         final List<Found> results = Collections.synchronizedList(new ArrayList<>());
         final int[] ports = DEFAULT_PORTS;
-        final int total = 254 * ports.length;
+        final int total = subnets.size() * 254 * ports.length;
         final AtomicInteger done = new AtomicInteger(0);
         final AtomicInteger progressTick = new AtomicInteger(0);
 
         pool = Executors.newFixedThreadPool(THREADS);
-        for (int host = 1; host <= 254; host++) {
-            final String ip = subnet + "." + host;
-            for (final int port : ports) {
-                pool.execute(() -> {
-                    if (cancelled.get()) return;
-                    boolean ok = probe(ip, port);
-                    if (ok && !cancelled.get()) {
-                        Found f = new Found(ip, port);
-                        f.title = fetchTitle(ip, port);
-                        if (!cancelled.get()) {
-                            results.add(f);
-                            listener.onFound(f);
+        for (final String subnet : subnets) {
+            for (int host = 1; host <= 254; host++) {
+                final String ip = subnet + "." + host;
+                for (final int port : ports) {
+                    pool.execute(() -> {
+                        if (cancelled.get()) return;
+                        boolean ok = probe(ip, port);
+                        if (ok && !cancelled.get()) {
+                            Found f = new Found(ip, port);
+                            f.subnet = subnet;
+                            f.title = fetchTitle(ip, port);
+                            if (!cancelled.get()) {
+                                results.add(f);
+                                listener.onFound(f);
+                            }
                         }
-                    }
-                    int d = done.incrementAndGet();
-                    if (progressTick.incrementAndGet() % 40 == 0 || d == total) {
-                        listener.onProgress(d, total);
-                    }
-                });
+                        int d = done.incrementAndGet();
+                        if (progressTick.incrementAndGet() % 60 == 0 || d == total) {
+                            listener.onProgress(d, total);
+                        }
+                    });
+                }
             }
         }
 
         pool.shutdown();
         new Thread(() -> {
             try {
-                pool.awaitTermination(90, TimeUnit.SECONDS);
+                pool.awaitTermination(180, TimeUnit.SECONDS);
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             }

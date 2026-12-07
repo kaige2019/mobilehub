@@ -107,6 +107,18 @@
     <string name="scan_lan_name_tip">没读到网页标题，填一个方便识别的名称（默认用 IP:端口）</string>
     <string name="scan_lan_added_one">已添加 %1$s</string>
     <string name="scan_lan_no_wifi">未连接到 Wi-Fi 或无法获取本机 IP，请检查网络后重试</string>
+    <string name="scan_lan_subnet_local">本机 %1$s</string>
+    <string name="scan_lan_subnet_add">＋ 添加网段</string>
+    <string name="scan_lan_subnet_add_title">添加网段</string>
+    <string name="scan_lan_subnet_add_tip">填 /24 网段，例如 192.168.70.0 或 192.168.70；可只填前三段</string>
+    <string name="scan_lan_subnet_bad">网段格式不对，请填 192.168.70.0 这样的前三段地址</string>
+    <string name="scan_lan_subnet_exists">这个网段已经在列表里了</string>
+    <string name="scan_lan_subnet_added">已添加网段 %1$s</string>
+    <string name="scan_lan_subnet_remove_title">移除网段</string>
+    <string name="scan_lan_subnet_remove_msg">确定从扫描列表移除 %1$s？不影响已添加的连接。</string>
+    <string name="scan_lan_subnet_removed">已移除 %1$s</string>
+    <string name="scan_lan_none_selected">请至少选择一个网段再扫描</string>
+    <string name="scan_lan_scanning_multi">正在扫描 %1$d 个网段 · %2$d/%3$d</string>
 
     <!-- 连接菜单 -->
     <string name="conn_menu_edit">编辑</string>
