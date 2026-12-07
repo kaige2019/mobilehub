@@ -16,8 +16,8 @@ android {
         applicationId "com.lowcode.mobilehub"
         minSdk 23
         targetSdk 34
-        versionCode 10
-        versionName "2.5.2"
+        versionCode 11
+        versionName "2.5.3"
         resConfigs "zh", "en"
 
         // 自动更新源：GitHub 仓库（apk/latest.json + apk/*.apk），建仓后改成实际值

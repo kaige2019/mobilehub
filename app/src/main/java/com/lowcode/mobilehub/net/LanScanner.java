@@ -45,8 +45,9 @@ public final class LanScanner {
     private static final int CONNECT_TIMEOUT_MS = 300;
     private static final int THREADS = 128;
 
-    private static final AtomicBoolean cancelled = new AtomicBoolean(false);
-    private static ExecutorService pool;
+    /** 扫描代次：每次启动新扫描 +1，旧扫描残留的线程发现代次变了就立刻丢弃结果。 */
+    private static final AtomicInteger generation = new AtomicInteger(0);
+    private static volatile ExecutorService pool;
 
     public static class Found {
         public final String ip;
@@ -89,12 +90,12 @@ public final class LanScanner {
     private LanScanner() {
     }
 
+    /** 取消当前扫描：代次 +1，旧线程的后续结果一律作废。 */
     public static void cancel() {
-        cancelled.set(true);
-        if (pool != null) {
-            pool.shutdownNow();
-            pool = null;
-        }
+        generation.incrementAndGet();
+        ExecutorService p = pool;
+        pool = null;
+        if (p != null) p.shutdownNow();
     }
 
     /** 取本机在当前网络下的 IPv4 地址，失败返回 null。 */
@@ -188,8 +189,11 @@ public final class LanScanner {
      * 跨网段能不能扫到取决于本机到该网段是否有路由（同一三层网关放行）。
      */
     public static void scan(final Context ctx, final List<String> prefixes, final Listener listener) {
-        cancel();
-        cancelled.set(false);
+        // 新扫描开始即作废上一轮：代次加一，旧线程不再产生任何回调
+        final int gen = generation.incrementAndGet();
+        ExecutorService old = pool;
+        pool = null;
+        if (old != null) old.shutdownNow();
 
         final List<String> subnets = new ArrayList<>();
         if (prefixes != null) {
@@ -209,22 +213,24 @@ public final class LanScanner {
         final AtomicInteger done = new AtomicInteger(0);
         final AtomicInteger progressTick = new AtomicInteger(0);
 
-        pool = Executors.newFixedThreadPool(THREADS);
+        final ExecutorService me = Executors.newFixedThreadPool(THREADS);
+        pool = me;
         for (final String subnet : subnets) {
             for (int host = 1; host <= 254; host++) {
                 final String ip = subnet + "." + host;
                 for (final int port : ports) {
-                    pool.execute(() -> {
-                        if (cancelled.get()) return;
+                    me.execute(() -> {
+                        if (generation.get() != gen) return;
                         boolean ok = probe(ip, port);
-                        if (ok && !cancelled.get()) {
+                        if (generation.get() != gen) return;
+                        if (ok) {
                             Found f = new Found(ip, port);
                             f.subnet = subnet;
                             f.title = fetchTitle(ip, port);
-                            if (!cancelled.get()) {
-                                results.add(f);
-                                listener.onFound(f);
-                            }
+                            // 取标题期间可能已经开始了新一轮扫描，这里要再校验一次
+                            if (generation.get() != gen) return;
+                            results.add(f);
+                            listener.onFound(f);
                         }
                         int d = done.incrementAndGet();
                         if (progressTick.incrementAndGet() % 60 == 0 || d == total) {
@@ -235,13 +241,14 @@ public final class LanScanner {
             }
         }
 
-        pool.shutdown();
+        me.shutdown();
         new Thread(() -> {
             try {
-                pool.awaitTermination(180, TimeUnit.SECONDS);
+                me.awaitTermination(180, TimeUnit.SECONDS);
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             }
+            if (generation.get() != gen) return;
             listener.onFinished(new ArrayList<>(results));
         }, "lan-scan-done").start();
     }

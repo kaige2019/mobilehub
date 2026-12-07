@@ -51,6 +51,8 @@ public class LanScanActivity extends AppCompatActivity {
     private final List<Net> nets = new ArrayList<>();
     private final List<LanScanner.Found> found = new ArrayList<>();
     private final List<String> addedUrls = new ArrayList<>();
+    /** 本次页面内的扫描序号，用于丢弃上一轮扫描迟到的回调。 */
+    private int scanSeq = 0;
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -123,7 +125,8 @@ public class LanScanActivity extends AppCompatActivity {
             boolean on = !tv.isSelected();
             tv.setSelected(on);
             tv.setTextColor(on ? getColor(R.color.brand) : getColor(R.color.ink_secondary));
-            if (!net.local) Prefs.setSubnetSelected(net.prefix, on);
+            // 本机网段也要记住勾选状态，否则取消勾选后仍会被扫
+            Prefs.setSubnetSelected(net.prefix, on);
         });
 
         if (!net.local) {
@@ -244,11 +247,13 @@ public class LanScanActivity extends AppCompatActivity {
 
         tvStatus.setText(getString(R.string.scan_lan_starting));
 
+        final int mySeq = ++scanSeq;
+
         LanScanner.scan(this, targets, new LanScanner.Listener() {
             @Override
             public void onProgress(final int done, final int total) {
                 runOnUiThread(() -> {
-                    if (isFinishing()) return;
+                    if (isFinishing() || mySeq != scanSeq) return;
                     progress.setProgress((int) (done * 100L / total));
                     tvStatus.setText(getString(R.string.scan_lan_scanning_multi,
                             targets.size(), done, total));
@@ -258,7 +263,7 @@ public class LanScanActivity extends AppCompatActivity {
             @Override
             public void onFound(final LanScanner.Found f) {
                 runOnUiThread(() -> {
-                    if (isFinishing()) return;
+                    if (isFinishing() || mySeq != scanSeq) return;
                     found.add(f);
                     addRow(f);
                 });
@@ -267,7 +272,7 @@ public class LanScanActivity extends AppCompatActivity {
             @Override
             public void onFinished(final List<LanScanner.Found> all) {
                 runOnUiThread(() -> {
-                    if (isFinishing()) return;
+                    if (isFinishing() || mySeq != scanSeq) return;
                     progress.setProgress(100);
                     tvStatus.setText(getString(R.string.scan_lan_done, all.size()));
                     emptyView.setVisibility(all.isEmpty() ? View.VISIBLE : View.GONE);
