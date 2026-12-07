@@ -125,4 +125,7 @@
     <string name="settings_carousel">看板轮播间隔</string>
     <string name="carousel_none">至少添加 2 个系统才能轮播</string>
     <string name="settings_carousel_title">看板轮播间隔</string>
+    <string name="settings_show_carousel">显示看板轮播</string>
+    <string name="settings_show_carousel_desc">打开后首页出现「轮播」按钮，需至少 2 个系统；仅平板/大屏支持</string>
+    <string name="settings_show_carousel_phone">手机屏幕不支持看板轮播，请在平板或触摸一体机上使用</string>
 </resources>

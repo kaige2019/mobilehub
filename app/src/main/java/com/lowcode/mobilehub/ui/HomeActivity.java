@@ -170,8 +170,8 @@ public class HomeActivity extends AppCompatActivity {
 
         boolean empty = items.isEmpty();
         emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
-        // 至少两个系统才有轮播的意义
-        btnCarousel.setVisibility(items.size() >= 2 ? View.VISIBLE : View.GONE);
+        // 轮播是可选功能：需用户在设置里主动开启，且至少 2 个系统、屏幕足够大（手机不显示）
+        btnCarousel.setVisibility(shouldShowCarousel(items.size()) ? View.VISIBLE : View.GONE);
         tvScanHint.setVisibility((empty && FeatureGate.isScanUnlocked()) ? View.VISIBLE : View.GONE);
         tvCount.setText(empty
                 ? getString(R.string.home_count_empty)
@@ -347,6 +347,13 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     /** 进入看板轮播：按列表顺序循环播放，默认 10 秒一屏。 */
+    /** 轮播入口显示条件：开关打开 + 至少 2 个系统 + 非手机屏（最短边 ≥ 600dp）。 */
+    private boolean shouldShowCarousel(int count) {
+        if (!Prefs.isShowCarousel()) return false;
+        if (count < 2) return false;
+        return getResources().getConfiguration().smallestScreenWidthDp >= 600;
+    }
+
     private void openCarousel() {
         if (ConnectionStore.all().size() < 2) {
             UiUtil.toast(this, getString(R.string.carousel_none));

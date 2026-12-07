@@ -104,7 +104,31 @@ public class SettingsActivity extends AppCompatActivity {
         findViewById(R.id.row_fullscreen).setOnClickListener(v ->
                 swFullscreen.setChecked(!swFullscreen.isChecked()));
 
+        bindCarouselSwitch();
         bindCarouselInterval();
+    }
+
+    /** 看板轮播入口开关（默认关）；手机屏幕不支持，置灰并给出说明。 */
+    private void bindCarouselSwitch() {
+        final boolean large = getResources().getConfiguration().smallestScreenWidthDp >= 600;
+        final SwitchMaterial sw = findViewById(R.id.sw_show_carousel);
+        final TextView desc = findViewById(R.id.tv_show_carousel_desc);
+        final View row = findViewById(R.id.row_show_carousel);
+
+        sw.setChecked(Prefs.isShowCarousel());
+        if (!large) {
+            sw.setEnabled(false);
+            row.setAlpha(0.6f);
+            desc.setText(R.string.settings_show_carousel_phone);
+            row.setOnClickListener(null);
+        } else {
+            sw.setOnCheckedChangeListener((btn, checked) -> {
+                Prefs.setShowCarousel(checked);
+                Toast.makeText(this, checked ? "首页已显示轮播入口" : "已隐藏轮播入口",
+                        Toast.LENGTH_SHORT).show();
+            });
+            row.setOnClickListener(v -> sw.setChecked(!sw.isChecked()));
+        }
     }
 
     /** 看板轮播间隔：5 / 10 / 15 / 30 / 60 秒，默认 10 秒。 */

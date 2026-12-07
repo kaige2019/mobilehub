@@ -30,6 +30,8 @@ public final class Prefs {
     public static final String KEY_FULLSCREEN = "immersive_fullscreen";
     /** 看板轮播间隔（秒）。 */
     public static final String KEY_CAROUSEL_INTERVAL = "carousel_interval_sec";
+    /** 首页是否显示看板轮播入口（默认关，需用户主动开启）。 */
+    public static final String KEY_SHOW_CAROUSEL = "show_carousel_entry";
 
     private Prefs() {
     }
@@ -156,6 +158,15 @@ public final class Prefs {
 
     public static void setCarouselIntervalSec(int sec) {
         s().edit().putInt(KEY_CAROUSEL_INTERVAL, Math.max(3, sec)).apply();
+    }
+
+    /** 是否显示首页看板轮播入口，默认关。 */
+    public static boolean isShowCarousel() {
+        return s().getBoolean(KEY_SHOW_CAROUSEL, false);
+    }
+
+    public static void setShowCarousel(boolean show) {
+        s().edit().putBoolean(KEY_SHOW_CAROUSEL, show).apply();
     }
 
     /** 清理会话相关的数据，用于“退出登录 / 切换服务器”。 */
