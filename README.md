@@ -1,6 +1,8 @@
-# MobileHub 2.0 · 局域网多系统连接管理器
+# MobileHub 2.3 · 局域网多系统连接管理器
 
 自研 Android 端「门户外壳」，把局域网里分散的 Web / 低代码系统（OA、工单、报表、PDA 作业页……）收在一个 App 里：首页是系统清单，点一个进一个；不想手输 IP，还可以一键扫描同网段自动发现。
+
+版本发布在 GitHub：<https://github.com/kaige2019/mobilehub>，App 内的「检查更新」直接从该仓库拉取。
 
 > 本项目是**独立自研实现**，不包含、不修改、不反编译任何第三方商业客户端代码，也未复用其资源与逻辑，仅作为技术研究与企业私有化部署样例。
 
@@ -23,6 +25,7 @@
 | 文件下载 | 走系统 DownloadManager，带通知栏进度 |
 | 会话保持 | Cookie 持久化 + Token 读写接口，进程重启不掉登录 |
 | 错误兜底 | 主框架加载失败时展示可重试的错误页，区分断网与服务器异常 |
+| 自动更新 | 设置页「检查更新」手动查，启动时 24 小时内静默查一次；版本清单与 APK 都放在 GitHub 仓库 `apk/` 目录，检测到新版即下载并调起系统安装器 |
 | 安全策略 | 自签证书显式二次确认、明文流量可配置、AndroidManifest 最小权限 |
 
 ---
@@ -230,10 +233,61 @@ APK 用的是**自签名证书**，这在 Android 上是正常的（所有非商
 
 ---
 
-## 十一、版本记录
+## 十一、自动更新（GitHub）
+
+### 数据从哪来
+
+只读两个公开链接，不需要 token、不需要登录：
+
+| 用途 | 地址 |
+| --- | --- |
+| 版本清单 | `https://raw.githubusercontent.com/kaige2019/mobilehub/main/apk/latest.json` |
+| 安装包 | `https://raw.githubusercontent.com/kaige2019/mobilehub/main/apk/MobileHub-<版本>.apk` |
+
+`latest.json` 结构：
+
+```json
+{
+  "versionCode": 5,
+  "versionName": "2.3.0",
+  "apk": "MobileHub-2.3.0.apk",
+  "size": 4515314,
+  "notes": "本次更新说明"
+}
+```
+
+### 判断逻辑
+
+比较 `versionCode` 与本地 `BuildConfig.VERSION_CODE`：远端更大才算有新版，避免同名版本反复提示。下载走 `apk` 字段拼出的 raw 链接，落到 `getExternalFilesDir("update")`，再经 FileProvider 交给系统安装器（`application/vnd.android.package-archive`）。
+
+### 触发时机
+
+- 设置页 →「检查更新」：手动，无论有没有新版都会给提示。
+- 启动进入首页：静默检查，**24 小时最多一次**（时间戳存在 `Prefs.update_checked_at`）。
+
+### 发布一个新版本的步骤
+
+```powershell
+# 1) 改 app/build.gradle 里的 versionCode / versionName（必须递增）
+# 2) 一键构建 + 打标签 + 更新清单 + 推送
+powershell -ExecutionPolicy Bypass -File .\release.ps1 -Notes "这次改了什么"
+```
+
+`release.ps1` 会依次：构建 → 校验 v1/v2/v3 签名 → 拷贝 APK 到 `apk/` → 重写 `latest.json` → `git commit` + `git push`。推送完成即生效，客户端下次检查即可拉到。
+
+### 前提与边界
+
+- 手机必须能访问 `raw.githubusercontent.com`（部分内网/运营商环境需要代理）。
+- 首次更新时系统会要求打开「安装未知应用」权限，App 会引导跳转设置。
+- 仓库里**不包含**签名密钥：`*.jks`、`keystore.properties` 都在 `.gitignore` 中；他人克隆后构建 release 会用 debug 签名。
+
+---
+
+## 十二、版本记录
 
 | 版本 | 变更 |
 | --- | --- |
+| 2.3.0 | 新增自动更新（GitHub `apk/latest.json` + raw 下载 + 系统安装器），设置页「检查更新」、启动静默检查（24h 一次）；仓库公开在 kaige2019/mobilehub，签名密钥不入库。 |
 | 2.2.0 | 「扫描局域网」改为隐藏入口（首页标题连点 6 下解锁，本次运行有效）；首页卡片新增 在线 / 离线 / 检测中 状态文案，进页面并发探测；换用新发布证书 `release-2026.jks`（RSA 4096 / SHA256withRSA / 30 年），并补出 **v1+v2+v3** 三套签名，minSdk 降到 23。**签名证书已更换，覆盖安装会失败，需先卸载旧版。** |
 | 2.1.0 | 扫描命中后读取页面 `<title>` 作为建议名称；取不到名称时，单个添加会弹框让用户命名，全部添加回落 `IP:端口`。 |
 | 2.0.0 | 架构从「单服务器容器」改为「局域网多系统门户」：新增连接列表首页、添加/编辑连接、局域网端口扫描与批量添加；删除原配置页入口；设置页「服务器地址」改为「当前系统」；签名补齐 v3。 |
