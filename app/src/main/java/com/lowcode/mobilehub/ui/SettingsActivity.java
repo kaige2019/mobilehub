@@ -59,7 +59,7 @@ public class SettingsActivity extends AppCompatActivity {
                 com.lowcode.mobilehub.net.UpdateChecker.promptIfAvailable(this, true));
 
         TextView tvUpdateHint = findViewById(R.id.tv_update_hint);
-        tvUpdateHint.setText("当前版本 v" + BuildConfig.VERSION_NAME + " · 从 GitHub 拉取");
+        tvUpdateHint.setText("当前版本 v" + BuildConfig.VERSION_NAME);
 
         findViewById(R.id.row_logout).setOnClickListener(v -> confirmLogout());
 

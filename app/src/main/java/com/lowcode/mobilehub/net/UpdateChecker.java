@@ -111,7 +111,7 @@ public final class UpdateChecker {
             if (act.isFinishing() || act.isDestroyed()) return;
             if (error != null) {
                 if (manual) {
-                    Toast.makeText(act, "检查更新失败：" + error, Toast.LENGTH_SHORT).show();
+                    Toast.makeText(act, "检查更新失败，请检查网络后重试", Toast.LENGTH_SHORT).show();
                 }
                 return;
             }
@@ -259,10 +259,11 @@ public final class UpdateChecker {
         }
     }
 
-    /** 启动时静默检查，24 小时内只查一次。 */
+    /**
+     * 启动时静默检查：每次冷启动都查一次，有新版本才弹窗。
+     * 无更新或网络失败都不打扰用户。
+     */
     public static void checkOnLaunch(final Activity act) {
-        long last = com.lowcode.mobilehub.util.Prefs.getUpdateCheckedAt();
-        if (System.currentTimeMillis() - last < 24L * 60 * 60 * 1000) return;
         com.lowcode.mobilehub.util.Prefs.setUpdateCheckedAt(System.currentTimeMillis());
         promptIfAvailable(act, false);
     }
