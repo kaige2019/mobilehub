@@ -125,6 +125,8 @@ public class HomeActivity extends AppCompatActivity {
             if (!FeatureGate.isScanUnlocked()) {
                 FeatureGate.unlockScan();
                 applyGate();
+                // 列表为空时要立刻把「去扫描局域网」的提示显示出来
+                render();
                 UiUtil.toast(this, "已开启局域网扫描（本次运行有效）");
             }
         }

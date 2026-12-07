@@ -14,7 +14,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.text.TextUtils;
-import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -100,6 +99,14 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
 
         findViewById(R.id.btn_retry).setOnClickListener(v -> reloadPage());
         findViewById(R.id.btn_check_settings).setOnClickListener(v -> openSettings());
+
+        // 返回键统一走 OnBackPressedDispatcher：手势返回、三键返回、Android 13 预测性返回都能命中
+        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                handleBack();
+            }
+        });
 
         tvErrorDesc = findViewById(R.id.tv_error_desc);
 
@@ -443,29 +450,19 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
         menu.show();
     }
 
+    /** 有网页历史就退一页；首页再按一次（2 秒内）才退出，避免误触关掉大屏。 */
     private void handleBack() {
-        if (webView.canGoBack()) {
+        if (webView != null && webView.canGoBack()) {
             webView.goBack();
-        } else {
-            finish();
+            return;
         }
-    }
-
-    @Override
-    public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (webView != null && webView.canGoBack()) {
-                webView.goBack();
-                return true;
-            }
-            long now = System.currentTimeMillis();
-            if (now - lastBackPressedAt > 2000) {
-                lastBackPressedAt = now;
-                Toast.makeText(this, R.string.main_exit_hint, Toast.LENGTH_SHORT).show();
-                return true;
-            }
+        long now = System.currentTimeMillis();
+        if (now - lastBackPressedAt > 2000) {
+            lastBackPressedAt = now;
+            Toast.makeText(this, R.string.main_exit_hint, Toast.LENGTH_SHORT).show();
+            return;
         }
-        return super.onKeyDown(keyCode, event);
+        finish();
     }
 
     // ---------------- Bridge.TitleHost ----------------
@@ -564,13 +561,14 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
     @Override
     protected void onResume() {
         super.onResume();
+        if (webView == null) return;
         webView.onResume();
         tvTitle.setVisibility(View.VISIBLE);
     }
 
     @Override
     protected void onPause() {
-        webView.onPause();
+        if (webView != null) webView.onPause();
         CookieManager.getInstance().flush();
         super.onPause();
     }
@@ -578,7 +576,7 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
-        webView.saveState(outState);
+        if (webView != null) webView.saveState(outState);
     }
 
     @Override

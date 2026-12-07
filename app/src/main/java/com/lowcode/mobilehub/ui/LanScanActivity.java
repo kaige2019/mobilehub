@@ -234,6 +234,12 @@ public class LanScanActivity extends AppCompatActivity {
 
         final List<String> targets = selectedPrefixes();
         if (targets.isEmpty()) {
+            // 一个网段都没勾：先停掉上一轮还在跑的扫描，否则进度条会继续跳
+            ++scanSeq;
+            LanScanner.cancel();
+            progress.setProgress(0);
+            tvStatus.setText(getString(R.string.scan_lan_none_selected));
+            btnAddAll.setEnabled(false);
             UiUtil.toast(this, getString(R.string.scan_lan_none_selected));
             return;
         }

@@ -217,6 +217,11 @@ public final class UpdateChecker {
                     int lastPct = -1;
                     while ((n = in.read(buf)) > 0) {
                         if (downloadCancelled) break;
+                        // 页面已经退出就别再占用流量继续下
+                        if (act.isFinishing() || act.isDestroyed()) {
+                            downloadCancelled = true;
+                            break;
+                        }
                         fos.write(buf, 0, n);
                         done += n;
                         if (total > 0) {
@@ -244,6 +249,7 @@ public final class UpdateChecker {
 
                 final File f = out;
                 MAIN.post(() -> {
+                    if (act.isFinishing() || act.isDestroyed()) return;
                     if (dialog.isShowing()) dialog.dismiss();
                     install(act, f);
                 });
@@ -251,8 +257,9 @@ public final class UpdateChecker {
                 if (out != null && out.exists()) out.delete();
                 final String em = e.getClass().getSimpleName();
                 MAIN.post(() -> {
+                    if (act.isFinishing() || act.isDestroyed()) return;
                     if (dialog.isShowing()) dialog.dismiss();
-                    if (!act.isFinishing() && !downloadCancelled) {
+                    if (!downloadCancelled) {
                         Toast.makeText(act, "下载失败：" + em, Toast.LENGTH_SHORT).show();
                     }
                 });

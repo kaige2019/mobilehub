@@ -206,7 +206,7 @@ public class SettingsActivity extends AppCompatActivity {
         String id = ConnectionStore.currentId();
         Connection c = ConnectionStore.get(id);
         if (c != null) {
-            tvServer.setText(c.name + "\n" + c.url);
+            tvServer.setText((TextUtils.isEmpty(c.name) ? c.url : c.name) + "\n" + c.url);
         } else {
             String fallback = Prefs.getServer();
             tvServer.setText(TextUtils.isEmpty(fallback) ? "未选择系统" : fallback);
