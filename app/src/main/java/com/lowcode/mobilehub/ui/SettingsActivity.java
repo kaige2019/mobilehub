@@ -103,6 +103,33 @@ public class SettingsActivity extends AppCompatActivity {
         });
         findViewById(R.id.row_fullscreen).setOnClickListener(v ->
                 swFullscreen.setChecked(!swFullscreen.isChecked()));
+
+        bindCarouselInterval();
+    }
+
+    /** 看板轮播间隔：5 / 10 / 15 / 30 / 60 秒，默认 10 秒。 */
+    private void bindCarouselInterval() {
+        final int[] secs = {5, 10, 15, 30, 60};
+        final String[] labels = {"5 秒 / 屏", "10 秒 / 屏", "15 秒 / 屏", "30 秒 / 屏", "60 秒 / 屏"};
+        final TextView tv = findViewById(R.id.tv_carousel_interval);
+
+        int cur = Prefs.getCarouselIntervalSec();
+        int checkedIdx = 1;
+        for (int i = 0; i < secs.length; i++) {
+            if (secs[i] == cur) checkedIdx = i;
+        }
+        final int checked = checkedIdx;
+        tv.setText(labels[checked]);
+
+        findViewById(R.id.row_carousel).setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle(R.string.settings_carousel)
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    Prefs.setCarouselIntervalSec(secs[which]);
+                    tv.setText(labels[which]);
+                    d.dismiss();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show());
     }
 
     private void clearCache() {

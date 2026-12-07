@@ -121,4 +121,8 @@
     <string name="settings_text_zoom_desc">在平板、触摸一体机上把网页正文放大，小屏不受影响</string>
     <string name="settings_fullscreen">沉浸全屏</string>
     <string name="settings_fullscreen_desc">隐藏状态栏与导航栏，避免公共触摸屏被误退出；向下滑动可临时唤出</string>
+    <string name="home_carousel">轮播</string>
+    <string name="settings_carousel">看板轮播间隔</string>
+    <string name="carousel_none">至少添加 2 个系统才能轮播</string>
+    <string name="settings_carousel_title">看板轮播间隔</string>
 </resources>

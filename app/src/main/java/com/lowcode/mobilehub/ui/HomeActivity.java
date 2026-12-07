@@ -50,6 +50,7 @@ public class HomeActivity extends AppCompatActivity {
     private TextView tvCount;
     private TextView tvScanHint;
     private View btnScanLan;
+    private View btnCarousel;
 
     /** 正在探测的连接 id，用于显示「检测中」。 */
     private final Set<String> probing = new HashSet<>();
@@ -72,12 +73,14 @@ public class HomeActivity extends AppCompatActivity {
         tvCount = findViewById(R.id.tv_count);
         tvScanHint = findViewById(R.id.btn_scan_hint);
         btnScanLan = findViewById(R.id.btn_scan_lan);
+        btnCarousel = findViewById(R.id.btn_carousel);
 
         applyInsets();
 
         findViewById(R.id.btn_add).setOnClickListener(v -> openAdd(null));
         findViewById(R.id.btn_add_bottom).setOnClickListener(v -> openAdd(null));
         btnScanLan.setOnClickListener(v -> openScan());
+        btnCarousel.setOnClickListener(v -> openCarousel());
         tvScanHint.setOnClickListener(v -> openScan());
         findViewById(R.id.btn_settings).setOnClickListener(v ->
                 startActivity(new Intent(this, SettingsActivity.class)));
@@ -167,6 +170,8 @@ public class HomeActivity extends AppCompatActivity {
 
         boolean empty = items.isEmpty();
         emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
+        // 至少两个系统才有轮播的意义
+        btnCarousel.setVisibility(items.size() >= 2 ? View.VISIBLE : View.GONE);
         tvScanHint.setVisibility((empty && FeatureGate.isScanUnlocked()) ? View.VISIBLE : View.GONE);
         tvCount.setText(empty
                 ? getString(R.string.home_count_empty)
@@ -339,5 +344,14 @@ public class HomeActivity extends AppCompatActivity {
 
     private void openScan() {
         startActivity(new Intent(this, LanScanActivity.class));
+    }
+
+    /** 进入看板轮播：按列表顺序循环播放，默认 10 秒一屏。 */
+    private void openCarousel() {
+        if (ConnectionStore.all().size() < 2) {
+            UiUtil.toast(this, getString(R.string.carousel_none));
+            return;
+        }
+        startActivity(new Intent(this, CarouselActivity.class));
     }
 }

@@ -97,6 +97,14 @@
             </intent-filter>
         </activity>
 
+        <!-- 看板轮播：全屏挂机展示，横竖屏都不重建 -->
+        <activity
+            android:name=".ui.CarouselActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:theme="@style/Theme.MobileHub"
+            tools:ignore="LockedOrientationActivity" />
+
         <!-- 扫码页保持竖屏：相机预览方向按竖屏标定，横切会拉伸 -->
         <activity
             android:name=".ui.ScanActivity"

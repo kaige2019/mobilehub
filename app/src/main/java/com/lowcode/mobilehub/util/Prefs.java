@@ -28,6 +28,8 @@ public final class Prefs {
     public static final String KEY_TEXT_ZOOM = "web_text_zoom";
     /** 沉浸全屏，隐藏系统栏（默认关，适合公共触摸屏）。 */
     public static final String KEY_FULLSCREEN = "immersive_fullscreen";
+    /** 看板轮播间隔（秒）。 */
+    public static final String KEY_CAROUSEL_INTERVAL = "carousel_interval_sec";
 
     private Prefs() {
     }
@@ -145,6 +147,15 @@ public final class Prefs {
 
     public static void setFullscreenEnabled(boolean enabled) {
         s().edit().putBoolean(KEY_FULLSCREEN, enabled).apply();
+    }
+
+    /** 看板轮播间隔，单位秒，默认 10。 */
+    public static int getCarouselIntervalSec() {
+        return s().getInt(KEY_CAROUSEL_INTERVAL, 10);
+    }
+
+    public static void setCarouselIntervalSec(int sec) {
+        s().edit().putInt(KEY_CAROUSEL_INTERVAL, Math.max(3, sec)).apply();
     }
 
     /** 清理会话相关的数据，用于“退出登录 / 切换服务器”。 */

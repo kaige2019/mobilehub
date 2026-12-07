@@ -1,0 +1,243 @@
+package com.lowcode.mobilehub.ui;
+
+import android.animation.ValueAnimator;
+import android.annotation.SuppressLint;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.lowcode.mobilehub.BuildConfig;
+import com.lowcode.mobilehub.R;
+import com.lowcode.mobilehub.data.ConnectionStore;
+import com.lowcode.mobilehub.model.Connection;
+import com.lowcode.mobilehub.util.Prefs;
+import com.lowcode.mobilehub.util.UiUtil;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 看板轮播：把已添加的系统按顺序循环播放，每隔 N 秒（默认 10 秒）切下一屏。
+ * 点一下屏幕暂停，再点一下继续；适用于车间、办公区大屏挂机展示。
+ */
+public class CarouselActivity extends AppCompatActivity {
+
+    /** 位移与时长阈值：小于它才算“点一下”，避免滑动翻页时误暂停。 */
+    private static final float TAP_SLOP_DP = 12f;
+    private static final long TAP_MAX_MS = 260L;
+
+    private WebView webView;
+    private TextView tvBadge;
+    private TextView tvPaused;
+    private ProgressBar progress;
+    private View bar;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final List<Connection> items = new ArrayList<>();
+
+    private int index = 0;
+    private int intervalMs = 10000;
+    private boolean paused = false;
+    private ValueAnimator countdown;
+
+    private float downX, downY;
+    private long downAt;
+
+    private final Runnable nextTask = () -> {
+        if (items.size() < 2) return;
+        index = (index + 1) % items.size();
+        show(index);
+    };
+
+    @Override
+    protected void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        UiUtil.immersive(this, false);
+        hideSystemBars();
+        setContentView(R.layout.activity_carousel);
+
+        items.clear();
+        items.addAll(ConnectionStore.all());
+        if (items.isEmpty()) {
+            UiUtil.toast(this, "还没有添加系统");
+            finish();
+            return;
+        }
+        intervalMs = Math.max(3, Prefs.getCarouselIntervalSec()) * 1000;
+
+        webView = findViewById(R.id.carousel_web);
+        tvBadge = findViewById(R.id.tv_badge);
+        tvPaused = findViewById(R.id.tv_paused);
+        progress = findViewById(R.id.carousel_progress);
+        bar = findViewById(R.id.carousel_bar);
+
+        findViewById(R.id.tv_exit).setOnClickListener(v -> finish());
+        tvPaused.setOnClickListener(v -> togglePause(false));
+
+        setupWebView();
+        show(0);
+    }
+
+    // ---------------- 全屏 ----------------
+
+    private void hideSystemBars() {
+        Window w = getWindow();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            w.setDecorFitsSystemWindows(false);
+            WindowInsetsController c = w.getInsetsController();
+            if (c != null) {
+                c.hide(WindowInsets.Type.systemBars());
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            w.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN);
+        }
+    }
+
+    // ---------------- WebView ----------------
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void setupWebView() {
+        WebSettings s = webView.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        s.setSupportZoom(true);
+        s.setBuiltInZoomControls(true);
+        s.setDisplayZoomControls(false);
+        s.setTextZoom(UiUtil.webTextZoom(this));
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setUserAgentString(s.getUserAgentString() + " MobileHub/" + BuildConfig.VERSION_NAME + " Carousel");
+
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            cm.setAcceptThirdPartyCookies(webView, true);
+        }
+
+        webView.setWebViewClient(new WebViewClient());
+        webView.setBackgroundColor(0xFF000000);
+
+        // 点一下暂停 / 继续：不消费事件，网页自身的滚动和点击仍然正常
+        webView.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = e.getX();
+                    downY = e.getY();
+                    downAt = SystemClock.uptimeMillis();
+                    break;
+                case MotionEvent.ACTION_UP:
+                    float slop = TAP_SLOP_DP * getResources().getDisplayMetrics().density;
+                    boolean tap = Math.abs(e.getX() - downX) < slop
+                            && Math.abs(e.getY() - downY) < slop
+                            && SystemClock.uptimeMillis() - downAt < TAP_MAX_MS;
+                    if (tap) togglePause(true);
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        });
+    }
+
+    // ---------------- 轮播 ----------------
+
+    private void show(int i) {
+        if (items.isEmpty()) return;
+        Connection c = items.get(i);
+        String label = (c.name == null || c.name.isEmpty() ? c.host() : c.name);
+        tvBadge.setText(label + "   " + (i + 1) + "/" + items.size()
+                + "   ·   " + (intervalMs / 1000) + " 秒/屏");
+        webView.loadUrl(c.url);
+        startCountdown();
+    }
+
+    /** 启动倒计时：进度条同步走一遍，走完自动切下一屏。 */
+    private void startCountdown() {
+        handler.removeCallbacks(nextTask);
+        if (countdown != null) countdown.cancel();
+
+        progress.setProgress(0);
+        if (paused || items.size() < 2) return;
+
+        countdown = ValueAnimator.ofInt(0, 1000);
+        countdown.setDuration(intervalMs);
+        countdown.addUpdateListener(a -> progress.setProgress((int) a.getAnimatedValue()));
+        countdown.start();
+
+        handler.postDelayed(nextTask, intervalMs);
+    }
+
+    /**
+     * @param byTap true 表示由点击屏幕触发（此时给个轻提示），false 表示点的是中间的提示块
+     */
+    private void togglePause(boolean byTap) {
+        paused = !paused;
+        tvPaused.setVisibility(paused ? View.VISIBLE : View.GONE);
+
+        if (paused) {
+            handler.removeCallbacks(nextTask);
+            if (countdown != null) countdown.cancel();
+            if (!byTap) UiUtil.toast(this, "已暂停");
+        } else {
+            startCountdown();
+            if (!byTap) UiUtil.toast(this, "继续轮播");
+        }
+    }
+
+    // ---------------- 生命周期 ----------------
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        hideSystemBars();
+        if (webView != null && !paused) startCountdown();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        handler.removeCallbacks(nextTask);
+        if (countdown != null) countdown.cancel();
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        if (countdown != null) countdown.cancel();
+        if (webView != null) {
+            webView.stopLoading();
+            webView.loadUrl("about:blank");
+            webView.destroy();
+        }
+        super.onDestroy();
+    }
+}
