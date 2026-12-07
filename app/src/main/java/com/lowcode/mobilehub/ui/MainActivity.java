@@ -1,0 +1,532 @@
+package com.lowcode.mobilehub.ui;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.net.http.SslError;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.text.TextUtils;
+import android.view.KeyEvent;
+import android.view.View;
+import android.webkit.CookieManager;
+import android.webkit.DownloadListener;
+import android.webkit.GeolocationPermissions;
+import android.webkit.JsResult;
+import android.webkit.PermissionRequest;
+import android.webkit.SslErrorHandler;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.ImageButton;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.PopupMenu;
+
+import com.lowcode.mobilehub.BuildConfig;
+import com.lowcode.mobilehub.R;
+import com.lowcode.mobilehub.util.Prefs;
+import com.lowcode.mobilehub.util.UiUtil;
+import com.lowcode.mobilehub.web.Bridge;
+import com.lowcode.mobilehub.web.NetworkState;
+
+/**
+ * 主容器：承载业务页面，负责会话、扫码、上传下载、错误兜底与二级能力入口。
+ */
+public class MainActivity extends AppCompatActivity implements Bridge.TitleHost {
+
+    public static final String EXTRA_CONNECTION_ID = "connection_id";
+
+    private static final int REQ_SCAN = 3001;
+    private static final int REQ_FILE_CHOOSER = 3002;
+    private static final int REQ_PERMISSION_SCAN = 3003;
+    private static final int REQ_PERMISSION_STORAGE = 3004;
+
+    /** 当前连接的系统地址，由 EXTRA_CONNECTION_ID 或 Prefs 决定。 */
+    private String baseUrl = "";
+
+    private WebView webView;
+    private Bridge bridge;
+    private ProgressBar progress;
+    private View loadingView;
+    private View errorView;
+    private TextView tvTitle;
+    private TextView tvErrorDesc;
+    private LinearLayout header;
+
+    private ValueCallback<Uri[]> filePathCallback;
+    private String pendingScanCallbackId;
+    private long lastBackPressedAt;
+
+    @Override
+    protected void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        UiUtil.immersive(this, true);
+        setContentView(R.layout.activity_main);
+
+        header = findViewById(R.id.ll_header);
+        tvTitle = findViewById(R.id.tv_title);
+        progress = findViewById(R.id.progress);
+        loadingView = findViewById(R.id.loading_view);
+        errorView = findViewById(R.id.error_view);
+        webView = findViewById(R.id.web_view);
+
+        header.setPadding(0, UiUtil.statusBarHeight(this), 0, 0);
+
+        ImageButton btnBack = findViewById(R.id.btn_back);
+        ImageButton btnMore = findViewById(R.id.btn_more);
+        btnBack.setOnClickListener(v -> handleBack());
+        btnMore.setOnClickListener(this::showMenu);
+
+        findViewById(R.id.btn_retry).setOnClickListener(v -> reloadPage());
+        findViewById(R.id.btn_check_settings).setOnClickListener(v -> openSettings());
+
+        tvErrorDesc = findViewById(R.id.tv_error_desc);
+
+        setupWebView();
+
+        String cid = getIntent().getStringExtra(EXTRA_CONNECTION_ID);
+        com.lowcode.mobilehub.model.Connection conn =
+                com.lowcode.mobilehub.data.ConnectionStore.get(cid);
+        String title;
+        if (conn != null) {
+            baseUrl = conn.url;
+            Prefs.setServer(baseUrl);
+            com.lowcode.mobilehub.data.ConnectionStore.setCurrentId(conn.id);
+            title = conn.name;
+        } else {
+            baseUrl = Prefs.getServer();
+            title = getString(R.string.app_name);
+        }
+
+        if (TextUtils.isEmpty(baseUrl)) {
+            // 没有任何连接时退回首页，避免落在空白页
+            startActivity(new Intent(this, HomeActivity.class));
+            finish();
+            return;
+        }
+
+        String path = Prefs.getLastPath();
+        String startUrl = baseUrl;
+        if (!TextUtils.isEmpty(path) && path.startsWith("/")) {
+            startUrl = trimSlash(baseUrl) + path;
+        }
+        if (savedInstanceState != null) {
+            webView.restoreState(savedInstanceState);
+        } else {
+            webView.loadUrl(startUrl);
+        }
+        tvTitle.setText(title);
+    }
+
+    // ---------------- WebView 配置 ----------------
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    private void setupWebView() {
+        WebSettings s = webView.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
+        s.setSupportMultipleWindows(false);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setAllowFileAccess(true);
+        s.setAllowContentAccess(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setUserAgentString(s.getUserAgentString() + " MobileHub/" + BuildConfig.VERSION_NAME);
+
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            cm.setAcceptThirdPartyCookies(webView, true);
+        }
+
+        if (BuildConfig.DEBUG) {
+            WebView.setWebContentsDebuggingEnabled(true);
+        }
+
+        bridge = new Bridge(this, webView);
+        webView.addJavascriptInterface(bridge, "MobileHub");
+
+        webView.setWebViewClient(new WebViewClient() {
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return handleUrl(request.getUrl());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return handleUrl(Uri.parse(url));
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                pageError = false;
+                errorView.setVisibility(View.GONE);
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                loadingView.setVisibility(View.GONE);
+                if (!TextUtils.isEmpty(url) && url.startsWith(baseUrl)) {
+                    Prefs.setLastPath(url.substring(baseUrl.length()));
+                }
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                super.onReceivedError(view, request, error);
+                if (request.isForMainFrame()) {
+                    showError(NetworkState.isOnline(MainActivity.this)
+                            ? getString(R.string.main_error_desc)
+                            : getString(R.string.main_error_network));
+                }
+            }
+
+            @Override
+            public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                // 内网自签证书很常见，给出显式风险确认，而不是静默放行
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("证书校验未通过")
+                        .setMessage("该服务器的 HTTPS 证书无法验证（可能是自签名证书）。\n\n继续访问会降低连接安全性，仅在你信任该服务器时继续。")
+                        .setPositiveButton("继续访问", (d, w) -> handler.proceed())
+                        .setNegativeButton("取消", (d, w) -> handler.cancel())
+                        .setCancelable(false)
+                        .show();
+            }
+        });
+
+        webView.setWebChromeClient(new WebChromeClient() {
+
+            @Override
+            public void onProgressChanged(WebView view, int newProgress) {
+                if (newProgress >= 100) {
+                    progress.setVisibility(View.GONE);
+                } else {
+                    progress.setVisibility(View.VISIBLE);
+                    progress.setProgress(newProgress);
+                }
+            }
+
+            @Override
+            public void onReceivedTitle(WebView view, String title) {
+                String custom = Prefs.getTitle();
+                tvTitle.setText(TextUtils.isEmpty(custom) ? (TextUtils.isEmpty(title)
+                        ? getString(R.string.app_name) : title) : custom);
+            }
+
+            @Override
+            public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setMessage(message)
+                        .setPositiveButton(android.R.string.ok, (d, w) -> result.confirm())
+                        .setOnCancelListener(d -> result.cancel())
+                        .show();
+                return true;
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                             FileChooserParams params) {
+                if (filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                }
+                filePathCallback = callback;
+                try {
+                    Intent intent = params.createIntent();
+                    startActivityForResult(intent, REQ_FILE_CHOOSER);
+                    return true;
+                } catch (Exception e) {
+                    filePathCallback = null;
+                    Toast.makeText(MainActivity.this, "无法打开文件选择器", Toast.LENGTH_SHORT).show();
+                    return false;
+                }
+            }
+
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin,
+                                                           GeolocationPermissions.Callback callback) {
+                callback.invoke(origin, true, false);
+            }
+
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(() -> request.grant(request.getResources()));
+            }
+        });
+
+        webView.setDownloadListener(downloadListener);
+    }
+
+    private String trimSlash(String url) {
+        if (url == null) return "";
+        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+    }
+
+    private boolean handleUrl(Uri uri) {
+        if (uri == null) return false;
+        String scheme = uri.getScheme();
+        if (scheme == null) return false;
+        if (scheme.equals("http") || scheme.equals("https") || scheme.equals("file")) {
+            return false;
+        }
+        // 支付、地图、电话、邮件等交给系统
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "未找到可处理该链接的应用", Toast.LENGTH_SHORT).show();
+        }
+        return true;
+    }
+
+    private final DownloadListener downloadListener = (url, userAgent, contentDisposition, mimeType, contentLength) -> {
+        try {
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+            req.setMimeType(mimeType);
+            req.addRequestHeader("User-Agent", userAgent);
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
+                    android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType));
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            if (dm != null) {
+                dm.enqueue(req);
+                Toast.makeText(this, "已开始下载", Toast.LENGTH_SHORT).show();
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "下载失败：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    };
+
+    // ---------------- 交互 ----------------
+
+    private boolean pageError;
+
+    private void showError(String desc) {
+        pageError = true;
+        loadingView.setVisibility(View.GONE);
+        progress.setVisibility(View.GONE);
+        errorView.setVisibility(View.VISIBLE);
+        if (!TextUtils.isEmpty(desc)) {
+            tvErrorDesc.setText(desc);
+        }
+    }
+
+    private void reloadPage() {
+        errorView.setVisibility(View.GONE);
+        loadingView.setVisibility(View.VISIBLE);
+        webView.loadUrl(baseUrl);
+    }
+
+    private void showMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add(0, 1, 1, R.string.main_menu_refresh);
+        menu.getMenu().add(0, 2, 2, R.string.main_menu_home);
+        menu.getMenu().add(0, 3, 3, R.string.main_menu_share);
+        menu.getMenu().add(0, 4, 4, R.string.main_menu_settings);
+        menu.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 1:
+                    webView.reload();
+                    return true;
+                case 2:
+                    webView.loadUrl(baseUrl);
+                    return true;
+                case 3:
+                    String u = webView.getUrl();
+                    if (!TextUtils.isEmpty(u)) {
+                        android.content.ClipboardManager c = (android.content.ClipboardManager)
+                                getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (c != null) {
+                            c.setPrimaryClip(android.content.ClipData.newPlainText("url", u));
+                            Toast.makeText(this, R.string.main_copied, Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                    return true;
+                case 4:
+                    openSettings();
+                    return true;
+                default:
+                    return false;
+            }
+        });
+        menu.show();
+    }
+
+    private void handleBack() {
+        if (webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            finish();
+        }
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (webView != null && webView.canGoBack()) {
+                webView.goBack();
+                return true;
+            }
+            long now = System.currentTimeMillis();
+            if (now - lastBackPressedAt > 2000) {
+                lastBackPressedAt = now;
+                Toast.makeText(this, R.string.main_exit_hint, Toast.LENGTH_SHORT).show();
+                return true;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    // ---------------- Bridge.TitleHost ----------------
+
+    @Override
+    public void onBridgeTitle(String title) {
+        if (!TextUtils.isEmpty(title)) {
+            tvTitle.setText(title);
+        }
+    }
+
+    @Override
+    public void onOpenSettings() {
+        openSettings();
+    }
+
+    private void openSettings() {
+        startActivity(new Intent(this, SettingsActivity.class));
+    }
+
+    @Override
+    public void openScanner(String callbackId) {
+        pendingScanCallbackId = callbackId;
+        Intent i = new Intent(this, ScanActivity.class);
+        startActivityForResult(i, REQ_SCAN);
+    }
+
+    @Override
+    public void requestScanPermission(String callbackId) {
+        pendingScanCallbackId = callbackId;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_PERMISSION_SCAN);
+        }
+    }
+
+    // ---------------- 结果回调 ----------------
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == REQ_FILE_CHOOSER) {
+            if (filePathCallback == null) return;
+            Uri[] results = null;
+            if (resultCode == RESULT_OK && data != null) {
+                if (data.getClipData() != null) {
+                    int count = data.getClipData().getItemCount();
+                    results = new Uri[count];
+                    for (int i = 0; i < count; i++) {
+                        results[i] = data.getClipData().getItemAt(i).getUri();
+                    }
+                } else if (data.getData() != null) {
+                    results = new Uri[]{data.getData()};
+                }
+            }
+            filePathCallback.onReceiveValue(results);
+            filePathCallback = null;
+            return;
+        }
+
+        if (requestCode == REQ_SCAN) {
+            String cb = pendingScanCallbackId;
+            pendingScanCallbackId = null;
+            if (bridge == null || cb == null) return;
+            if (resultCode == RESULT_OK && data != null) {
+                String text = data.getStringExtra(ScanActivity.EXTRA_RESULT);
+                try {
+                    org.json.JSONObject obj = new org.json.JSONObject();
+                    obj.put("text", text == null ? "" : text);
+                    bridge.callback(cb, 0, "ok", obj);
+                } catch (Exception ignored) {
+                }
+            } else {
+                bridge.callback(cb, 1, "cancelled", null);
+            }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_PERMISSION_SCAN) {
+            String cb = pendingScanCallbackId;
+            pendingScanCallbackId = null;
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (granted) {
+                openScanner(cb);
+            } else if (bridge != null) {
+                bridge.callback(cb, 2, "permission denied", null);
+            }
+        }
+    }
+
+    // ---------------- 生命周期 ----------------
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        webView.onResume();
+        tvTitle.setVisibility(View.VISIBLE);
+    }
+
+    @Override
+    protected void onPause() {
+        webView.onPause();
+        CookieManager.getInstance().flush();
+        super.onPause();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        webView.saveState(outState);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (webView != null) {
+            android.view.ViewParent parent = webView.getParent();
+            if (parent instanceof android.view.ViewGroup) {
+                ((android.view.ViewGroup) parent).removeView(webView);
+            }
+            webView.removeJavascriptInterface("MobileHub");
+            webView.stopLoading();
+            webView.setWebChromeClient(null);
+            webView.setWebViewClient(null);
+            webView.destroy();
+            webView = null;
+        }
+        super.onDestroy();
+    }
+}

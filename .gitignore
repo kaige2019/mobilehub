@@ -1,0 +1,18 @@
+# 构建产物
+.gradle/
+build/
+app/build/
+dist/
+captures/
+*.iml
+.idea/
+
+# 本机路径与签名材料（重要：绝不能提交）
+local.properties
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+
+# 构建日志
+build_log*.txt

@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>桥接能力自检</title>
+<style>
+  :root{
+    --brand:#0B63F6; --ink:#111827; --sub:#6B7280; --line:#E5E9F0;
+    --bg:#F6F8FB; --ok:#12B76A; --warn:#F79009;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    padding:16px 14px 40px;}
+  h1{font-size:20px;margin:4px 0 6px}
+  .lead{color:var(--sub);font-size:13px;margin:0 0 18px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  button{flex:1 1 46%;min-height:44px;border:1px solid var(--line);background:#fff;border-radius:12px;
+    font-size:14px;font-weight:600;color:var(--ink);cursor:pointer}
+  button:active{background:#F0F4FA}
+  button.primary{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .label{font-size:12px;font-weight:700;color:var(--sub);letter-spacing:.06em;
+    text-transform:uppercase;margin-bottom:10px}
+  pre{margin:0;background:#0F172A;color:#C7F9CC;border-radius:12px;padding:12px;
+    font:12px/1.55 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all;
+    max-height:300px;overflow:auto}
+  .kv{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--line);font-size:13px}
+  .kv:last-child{border-bottom:0}
+  .kv b{font-weight:600}
+  .badge{display:inline-block;padding:2px 8px;border-radius:8px;font-size:11px;font-weight:700}
+  .badge.ok{background:#E7F8F0;color:var(--ok)}
+  .badge.no{background:#FDECEC;color:#E5484D}
+</style>
+</head>
+<body>
+
+<h1>桥接能力自检</h1>
+<p class="lead">在 MobileHub 容器内打开本页，逐项点击即可验证原生能力是否可用。普通浏览器打开会提示未注入。</p>
+
+<div class="card">
+  <div class="label">运行环境</div>
+  <div class="kv"><span>桥接对象</span><b id="bridge-state">检测中…</b></div>
+  <div class="kv"><span>客户端版本</span><b id="ver">-</b></div>
+  <div class="kv"><span>系统</span><b id="plat">-</b></div>
+  <div class="kv"><span>服务器</span><b id="srv">-</b></div>
+  <div class="kv"><span>账号</span><b id="usr">-</b></div>
+  <div class="kv"><span>网络</span><b id="net">-</b></div>
+</div>
+
+<div class="card">
+  <div class="label">同步能力</div>
+  <div class="row">
+    <button onclick="act('toast')">Toast</button>
+    <button onclick="act('vibrate')">震动</button>
+    <button onclick="act('title')">改标题</button>
+    <button onclick="act('copy')">复制文本</button>
+    <button onclick="act('reload')">重载页面</button>
+    <button onclick="act('settings')">打开设置</button>
+  </div>
+</div>
+
+<div class="card">
+  <div class="label">异步能力</div>
+  <div class="row">
+    <button class="primary" onclick="doScan()">扫码</button>
+    <button class="primary" onclick="doLocate()">取定位</button>
+  </div>
+</div>
+
+<div class="card">
+  <div class="label">调用日志</div>
+  <pre id="log">等待操作…</pre>
+</div>
+
+<script>
+const B = window.MobileHub;
+const hasBridge = typeof B === 'object' && B !== null;
+
+document.getElementById('bridge-state').innerHTML = hasBridge
+  ? '<span class="badge ok">已注入</span>'
+  : '<span class="badge no">未注入</span>';
+
+function log(title, data) {
+  const el = document.getElementById('log');
+  const ts = new Date().toLocaleTimeString('zh-CN', {hour12:false});
+  el.textContent = `[${ts}] ${title}\n` + (data === undefined ? '' :
+      (typeof data === 'string' ? data : JSON.stringify(data, null, 2))) + '\n\n' + el.textContent;
+}
+document.getElementById('log').textContent = '等待操作…';
+
+if (hasBridge) {
+  document.getElementById('ver').textContent = B.getVersion();
+  document.getElementById('plat').textContent = B.getPlatform();
+  document.getElementById('srv').textContent = B.getServer() || '-';
+  document.getElementById('usr').textContent = B.getUser() || '-';
+  document.getElementById('net').textContent = B.isNetworkAvailable() ? '在线' : '离线';
+}
+
+function act(name) {
+  if (!hasBridge) { log('未注入桥接', '请用 MobileHub 打开'); return; }
+  try {
+    switch (name) {
+      case 'toast':   B.toast('来自网页的问候'); log('toast', 'ok'); break;
+      case 'vibrate': B.vibrate(120); log('vibrate', '120ms'); break;
+      case 'title':   B.setTitle('网页设置的标题'); log('setTitle', 'ok'); break;
+      case 'copy':    B.copyToClipboard('mobilehub-demo-' + Date.now()); log('copyToClipboard', 'ok'); break;
+      case 'reload':  B.reload(); break;
+      case 'settings':B.openSettings(); log('openSettings', 'ok'); break;
+    }
+  } catch (e) { log(name + ' 异常', String(e)); }
+}
+
+let seq = 0;
+const callbacks = {};
+
+window.__mhCallback = function (id, res) {
+  log('回调 ' + id, res);
+  const fn = callbacks[id];
+  if (fn) { fn(res); delete callbacks[id]; }
+};
+
+function callBridge(method, args) {
+  return new Promise(resolve => {
+    const id = 'cb_' + (++seq) + '_' + Date.now();
+    callbacks[id] = resolve;
+    B[method](id, ...(args || []));
+  });
+}
+
+async function doScan() {
+  if (!hasBridge) { log('未注入桥接'); return; }
+  const res = await callBridge('scan');
+  if (res.code === 0) {
+    log('扫码结果', res.data.text);
+    alert('扫码结果：\n' + res.data.text);
+  } else {
+    log('扫码未完成', res);
+  }
+}
+
+async function doLocate() {
+  if (!hasBridge) { log('未注入桥接'); return; }
+  const res = await callBridge('getLocation');
+  log('定位结果', res);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,284 @@
+package com.lowcode.mobilehub.net;
+
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.os.Build;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
+import java.net.Socket;
+import java.net.URL;
+import java.security.cert.X509Certificate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
+
+/**
+ * 局域网嗅探：按本机 /24 网段并发探测常见 Web 端口，把能连上的主机列出来。
+ * 只做 TCP 连接测试，不发任何业务请求，也不做端口指纹识别。
+ */
+public final class LanScanner {
+
+    public static final int[] DEFAULT_PORTS = {80, 8080, 8000, 5000, 443, 8888};
+    private static final int CONNECT_TIMEOUT_MS = 220;
+    private static final int THREADS = 96;
+
+    private static final AtomicBoolean cancelled = new AtomicBoolean(false);
+    private static ExecutorService pool;
+
+    public static class Found {
+        public final String ip;
+        public final int port;
+        /** 从页面 <title> 里取到的建议名称，取不到时为空串。 */
+        public String title = "";
+
+        Found(String ip, int port) {
+            this.ip = ip;
+            this.port = port;
+        }
+
+        public String url() {
+            String scheme = (port == 443) ? "https" : "http";
+            boolean defaultPort = (port == 80 || port == 443);
+            return scheme + "://" + ip + (defaultPort ? "" : ":" + port);
+        }
+
+        public String label() {
+            return ip + (port == 80 || port == 443 ? "" : ":" + port);
+        }
+
+        /** 列表展示与默认命名用：优先网页标题，其次 IP:端口。 */
+        public String displayName() {
+            String t = title == null ? "" : title.trim();
+            return t.isEmpty() ? label() : t;
+        }
+    }
+
+    public interface Listener {
+        void onProgress(int done, int total);
+
+        void onFound(Found found);
+
+        void onFinished(List<Found> all);
+    }
+
+    private LanScanner() {
+    }
+
+    public static void cancel() {
+        cancelled.set(true);
+        if (pool != null) {
+            pool.shutdownNow();
+            pool = null;
+        }
+    }
+
+    /** 取本机在当前网络下的 IPv4 地址，失败返回 null。 */
+    public static String localIpv4(Context ctx) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Network active = cm.getActiveNetwork();
+                LinkProperties lp = active == null ? null : cm.getLinkProperties(active);
+                if (lp != null) {
+                    for (LinkAddress la : lp.getLinkAddresses()) {
+                        InetAddress addr = la.getAddress();
+                        if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
+                            return addr.getHostAddress();
+                        }
+                    }
+                }
+            }
+            // 兜底：遍历网卡
+            Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
+            while (nis != null && nis.hasMoreElements()) {
+                NetworkInterface ni = nis.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                Enumeration<InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress a = addrs.nextElement();
+                    if (a instanceof Inet4Address && !a.isLoopbackAddress()) {
+                        return a.getHostAddress();
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    public static String subnetOf(String ip) {
+        if (ip == null) return null;
+        int idx = ip.lastIndexOf('.');
+        return idx > 0 ? ip.substring(0, idx) : null;
+    }
+
+    public static void scan(final Context ctx, final Listener listener) {
+        cancel();
+        cancelled.set(false);
+
+        final String local = localIpv4(ctx);
+        final String subnet = subnetOf(local);
+        if (subnet == null) {
+            listener.onFinished(Collections.emptyList());
+            return;
+        }
+
+        final List<Found> results = Collections.synchronizedList(new ArrayList<>());
+        final int[] ports = DEFAULT_PORTS;
+        final int total = 254 * ports.length;
+        final AtomicInteger done = new AtomicInteger(0);
+        final AtomicInteger progressTick = new AtomicInteger(0);
+
+        pool = Executors.newFixedThreadPool(THREADS);
+        for (int host = 1; host <= 254; host++) {
+            final String ip = subnet + "." + host;
+            for (final int port : ports) {
+                pool.execute(() -> {
+                    if (cancelled.get()) return;
+                    boolean ok = probe(ip, port);
+                    if (ok && !cancelled.get()) {
+                        Found f = new Found(ip, port);
+                        f.title = fetchTitle(ip, port);
+                        if (!cancelled.get()) {
+                            results.add(f);
+                            listener.onFound(f);
+                        }
+                    }
+                    int d = done.incrementAndGet();
+                    if (progressTick.incrementAndGet() % 40 == 0 || d == total) {
+                        listener.onProgress(d, total);
+                    }
+                });
+            }
+        }
+
+        pool.shutdown();
+        new Thread(() -> {
+            try {
+                pool.awaitTermination(90, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            listener.onFinished(new ArrayList<>(results));
+        }, "lan-scan-done").start();
+    }
+
+    private static boolean probe(String ip, int port) {
+        Socket socket = new Socket();
+        try {
+            socket.connect(new InetSocketAddress(ip, port), CONNECT_TIMEOUT_MS);
+            return true;
+        } catch (IOException e) {
+            return false;
+        } finally {
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    private static final Pattern TITLE = Pattern.compile("<title[^>]*>(.*?)</title>",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+
+    /**
+     * 只为了「认个名字」：GET 首页，最多读 64KB，从 <title> 里取名称。
+     * 内网 HTTPS 自签证书很常见，这里对探测请求放宽校验——仅用于读取标题，不参与任何业务访问。
+     */
+    private static String fetchTitle(String ip, int port) {
+        HttpURLConnection conn = null;
+        try {
+            boolean https = (port == 443);
+            String u = (https ? "https" : "http") + "://" + ip + ":" + port + "/";
+            conn = (HttpURLConnection) new URL(u).openConnection();
+            if (conn instanceof HttpsURLConnection) {
+                HttpsURLConnection h = (HttpsURLConnection) conn;
+                h.setSSLSocketFactory(trustAllContext().getSocketFactory());
+                h.setHostnameVerifier((hostname, session) -> true);
+            }
+            conn.setConnectTimeout(1500);
+            conn.setReadTimeout(1500);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", "MobileHub-Scanner");
+            conn.setRequestProperty("Accept", "text/html,*/*");
+
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 400) return "";
+
+            return parseTitle(readHead(conn.getInputStream(), 64 * 1024));
+        } catch (Exception e) {
+            return "";
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static String readHead(InputStream in, int max) throws IOException {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n, total = 0;
+        try {
+            while ((n = in.read(buf)) > 0 && total < max) {
+                bos.write(buf, 0, Math.min(n, max - total));
+                total += n;
+            }
+        } finally {
+            try {
+                in.close();
+            } catch (IOException ignored) {
+            }
+        }
+        return new String(bos.toByteArray(), "UTF-8");
+    }
+
+    private static String parseTitle(String html) {
+        if (html == null || html.isEmpty()) return "";
+        Matcher m = TITLE.matcher(html);
+        if (!m.find()) return "";
+        String t = m.group(1).replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
+        if (t.isEmpty()) return "";
+        return t.length() > 24 ? t.substring(0, 24) : t;
+    }
+
+    private static SSLContext trustAllContext() throws Exception {
+        SSLContext ctx = SSLContext.getInstance("TLS");
+        ctx.init(null, new TrustManager[]{new X509TrustManager() {
+            @Override
+            public void checkClientTrusted(X509Certificate[] chain, String authType) {
+            }
+
+            @Override
+            public void checkServerTrusted(X509Certificate[] chain, String authType) {
+            }
+
+            @Override
+            public X509Certificate[] getAcceptedIssuers() {
+                return new X509Certificate[0];
+            }
+        }}, new java.security.SecureRandom());
+        return ctx;
+    }
+}

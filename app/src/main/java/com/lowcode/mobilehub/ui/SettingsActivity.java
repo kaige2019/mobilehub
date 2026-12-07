@@ -1,0 +1,138 @@
+package com.lowcode.mobilehub.ui;
+
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.TextUtils;
+import android.view.View;
+import android.webkit.CookieManager;
+import android.webkit.WebStorage;
+import android.widget.ImageButton;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.google.android.material.switchmaterial.SwitchMaterial;
+import com.lowcode.mobilehub.BuildConfig;
+import com.lowcode.mobilehub.R;
+import com.lowcode.mobilehub.data.ConnectionStore;
+import com.lowcode.mobilehub.model.Connection;
+import com.lowcode.mobilehub.util.Prefs;
+import com.lowcode.mobilehub.util.UiUtil;
+
+/**
+ * 设置页：服务器、缓存、会话、启动锁与版本信息。
+ */
+public class SettingsActivity extends AppCompatActivity {
+
+    private TextView tvServer;
+    private SwitchMaterial swLock;
+
+    @Override
+    protected void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        UiUtil.immersive(this, true);
+        setContentView(R.layout.activity_settings);
+
+        LinearLayout header = findViewById(R.id.ll_header);
+        header.setPadding(0, UiUtil.statusBarHeight(this), 0, 0);
+
+        findViewById(R.id.btn_back).setOnClickListener(v -> finish());
+
+        tvServer = findViewById(R.id.tv_server);
+        swLock = findViewById(R.id.sw_lock);
+
+        findViewById(R.id.btn_change_server).setOnClickListener(v -> {
+            Intent i = new Intent(this, HomeActivity.class);
+            i.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            startActivity(i);
+            finish();
+        });
+
+        findViewById(R.id.row_clear_cache).setOnClickListener(v -> clearCache());
+
+        findViewById(R.id.row_check_update).setOnClickListener(v ->
+                com.lowcode.mobilehub.net.UpdateChecker.promptIfAvailable(this, true));
+
+        TextView tvUpdateHint = findViewById(R.id.tv_update_hint);
+        tvUpdateHint.setText("当前版本 v" + BuildConfig.VERSION_NAME + " · 从 GitHub 拉取");
+
+        findViewById(R.id.row_logout).setOnClickListener(v -> confirmLogout());
+
+        swLock.setChecked(Prefs.isLockEnabled());
+        // 初始值在注册监听前设置，因此这里只会响应用户操作
+        swLock.setOnCheckedChangeListener((btn, checked) -> {
+            Prefs.setLockEnabled(checked);
+            Toast.makeText(this, checked ? "已开启启动锁" : "已关闭启动锁", Toast.LENGTH_SHORT).show();
+        });
+        ((View) findViewById(R.id.row_lock)).setOnClickListener(v -> swLock.setChecked(!swLock.isChecked()));
+
+        TextView tvAbout = findViewById(R.id.tv_about);
+        tvAbout.setText("应用：" + getString(R.string.app_name)
+                + "\n版本：" + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")"
+                + "\n包名：" + BuildConfig.APPLICATION_ID
+                + "\n支持：Android " + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N ? "7.0+" : "7.0+")
+                + "\n说明：本项目为自研通用 Web 应用容器，用于技术研究与私有化部署验证。");
+    }
+
+    private void clearCache() {
+        try {
+            WebStorage.getInstance().deleteAllData();
+            CookieManager cm = CookieManager.getInstance();
+            cm.removeAllCookies(null);
+            cm.flush();
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                android.webkit.WebView wv = new android.webkit.WebView(this);
+                wv.clearCache(true);
+                wv.destroy();
+            }
+            Toast.makeText(this, R.string.settings_cleared, Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "清理失败：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void confirmLogout() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.settings_logout)
+                .setMessage(R.string.settings_confirm_logout)
+                .setNegativeButton(R.string.settings_cancel, null)
+                .setPositiveButton(R.string.settings_confirm, (d, w) -> {
+                    Prefs.clearSession();
+                    try {
+                        CookieManager cm = CookieManager.getInstance();
+                        cm.removeAllCookies(null);
+                        cm.flush();
+                    } catch (Exception ignored) {
+                    }
+                    Toast.makeText(this, R.string.settings_logged_out, Toast.LENGTH_SHORT).show();
+                    Intent i = new Intent(this, HomeActivity.class);
+                    i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    startActivity(i);
+                    finish();
+                })
+                .show();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        bindCurrent();
+    }
+
+    /** 顶部显示当前系统：优先名称，其次地址。 */
+    private void bindCurrent() {
+        String id = ConnectionStore.currentId();
+        Connection c = ConnectionStore.get(id);
+        if (c != null) {
+            tvServer.setText(c.name + "\n" + c.url);
+        } else {
+            String fallback = Prefs.getServer();
+            tvServer.setText(TextUtils.isEmpty(fallback) ? "未选择系统" : fallback);
+        }
+    }
+}

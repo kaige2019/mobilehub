@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MobileHub 2.0 · 局域网多系统门户 · 交互原型</title>
+<style>
+  :root{
+    --brand:#0B63F6; --brand-light:#E8F0FE; --brand-dark:#0847B8;
+    --ink:#111827; --sub:#6B7280; --ter:#9CA3AF;
+    --bg:#F6F8FB; --line:#E5E9F0; --ok:#12B76A; --danger:#E5484D; --warn:#F79009;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:#0E1626;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+    min-height:100vh; display:flex; align-items:center; justify-content:center;
+    padding:32px 20px; gap:48px; flex-wrap:wrap;
+  }
+  /* ===== 手机外壳 ===== */
+  .phone{
+    width:390px; height:844px; background:var(--bg); border-radius:46px;
+    position:relative; overflow:hidden; flex:none;
+    box-shadow:0 40px 80px rgba(0,0,0,.55), 0 0 0 10px #1B2436, 0 0 0 11px #2C374D;
+  }
+  .statusbar{
+    position:absolute; top:0; left:0; right:0; height:46px; z-index:60;
+    display:flex; align-items:center; justify-content:space-between;
+    padding:0 26px; font-size:13px; font-weight:600; color:var(--ink);
+    pointer-events:none;
+  }
+  .statusbar.light{color:#fff;}
+  .statusbar .icons{display:flex; align-items:center; gap:5px;}
+  .bar{width:3px; border-radius:1px; background:currentColor;}
+  .sig{display:flex; align-items:flex-end; gap:2px; height:11px;}
+  .sig i{display:block; width:3px; background:currentColor; border-radius:1px;}
+  .batt{width:22px; height:11px; border:1.4px solid currentColor; border-radius:3px; position:relative;}
+  .batt::after{content:""; position:absolute; left:1.4px; top:1.4px; bottom:1.4px; width:12px; background:currentColor; border-radius:1px;}
+  .batt::before{content:""; position:absolute; right:-3.6px; top:3px; width:2px; height:5px; background:currentColor; border-radius:0 1px 1px 0;}
+
+  .view{
+    position:absolute; inset:0; display:flex; flex-direction:column;
+    background:var(--bg); padding-top:46px;
+  }
+  .view.hidden{display:none;}
+  .view.anim{animation:slideIn .26s cubic-bezier(.32,.72,0,1);}
+  @keyframes slideIn{from{opacity:0; transform:translateX(18px);} to{opacity:1; transform:translateX(0);}}
+
+  /* ===== 通用头 ===== */
+  .hd{display:flex; align-items:center; gap:8px; padding:8px 12px 8px 6px; background:var(--bg); flex:none;}
+  .hd .ic{width:42px; height:42px; border-radius:13px; display:flex; align-items:center; justify-content:center;
+    color:var(--sub); font-size:19px; cursor:pointer; flex:none;}
+  .hd .ic:active{background:rgba(17,24,39,.06);}
+  .hd .ic.solid{background:var(--brand); color:#fff; box-shadow:0 6px 14px rgba(11,99,246,.3);}
+  .hd .ic.ghost{background:#fff; border:1px solid var(--line);}
+  .hd .ic.solid:active{background:var(--brand-dark);}
+  .hd-title{flex:1; min-width:0;}
+  .hd-title h1{margin:0; font-size:24px; letter-spacing:-.4px; color:var(--ink); font-weight:800;}
+  .hd-title p{margin:4px 0 0; font-size:12.5px; color:var(--ter);}
+
+  .hdbar{display:flex; align-items:center; height:56px; padding:0 6px; background:#fff; border-bottom:1px solid var(--line); flex:none;}
+  .hdbar .t{flex:1; text-align:center; font-size:16px; font-weight:700; color:var(--ink);}
+
+  /* ===== 列表 ===== */
+  .scroll{flex:1; overflow-y:auto; padding:4px 16px 16px; -webkit-overflow-scrolling:touch;}
+  .scroll::-webkit-scrollbar{width:0;}
+
+  .card{
+    display:flex; align-items:center; gap:12px; background:#fff; border-radius:16px;
+    padding:13px 6px 13px 14px; margin-bottom:10px; border:1px solid #F1F4F9;
+    box-shadow:0 2px 8px rgba(17,24,39,.03); cursor:pointer;
+    transition:transform .12s ease, box-shadow .12s ease;
+  }
+  .card:active{transform:scale(.985); box-shadow:0 1px 3px rgba(17,24,39,.06);}
+  .ava{
+    width:44px; height:44px; border-radius:13px; background:var(--brand-light);
+    color:var(--brand); font-weight:800; font-size:17px; flex:none;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .cbody{flex:1; min-width:0;}
+  .crow{display:flex; align-items:center; gap:7px;}
+  .cname{font-size:15px; font-weight:700; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .dot{width:7px; height:7px; border-radius:50%; flex:none;}
+  .dot.on{background:var(--ok); box-shadow:0 0 0 3px rgba(18,183,106,.12);}
+  .dot.off{background:#D5DBE5;}
+  .dot.unk{background:var(--warn); box-shadow:0 0 0 3px rgba(247,144,9,.12);}
+  .curl{font-size:11.5px; color:var(--ter); margin-top:3px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .cstatus{font-size:11px; margin-left:5px; flex:none;}
+  .more{width:38px; height:38px; border-radius:11px; display:flex; align-items:center; justify-content:center;
+    color:var(--ter); font-size:17px; flex:none; cursor:pointer;}
+  .more:active{background:#F3F5F9;}
+
+  /* 空状态 */
+  .empty{padding:56px 20px 24px; text-align:center;}
+  .empty .ring{width:88px; height:88px; border-radius:50%; background:var(--brand-light);
+    margin:0 auto; display:flex; align-items:center; justify-content:center; color:var(--brand); font-size:36px;}
+  .empty h3{margin:20px 0 0; font-size:16px; color:var(--ink);}
+  .empty p{margin:8px 0 0; font-size:13px; line-height:1.65; color:var(--sub);}
+
+  .tipbox{
+    margin-top:6px; padding:14px 16px; border-radius:14px; background:#fff;
+    border:1px dashed #DCE3EF; color:var(--sub); font-size:12.5px; line-height:1.6; cursor:pointer;
+  }
+  .tipbox b{color:var(--brand);}
+
+  /* 底部操作条 */
+  .bottom{
+    flex:none; display:flex; gap:12px; padding:10px 16px 26px; background:#fff;
+    border-top:1px solid #F1F4F9;
+  }
+  .btn{
+    flex:1; height:52px; border-radius:14px; border:none; cursor:pointer;
+    font-size:14.5px; font-weight:700; font-family:inherit;
+    display:flex; align-items:center; justify-content:center; gap:7px;
+    transition:transform .1s, filter .15s;
+  }
+  .btn:active{transform:scale(.98); filter:brightness(.96);}
+  .btn.primary{background:var(--brand); color:#fff; box-shadow:0 8px 18px rgba(11,99,246,.26);}
+  .btn.soft{background:var(--brand-light); color:var(--brand);}
+  .btn.block{width:100%; flex:none;}
+
+  /* ===== 表单 ===== */
+  .form{padding:18px 18px 0;}
+  .fcard{background:#fff; border-radius:18px; padding:18px; border:1px solid #F1F4F9; box-shadow:0 2px 10px rgba(17,24,39,.03);}
+  .lab{font-size:12px; font-weight:600; color:var(--sub); letter-spacing:.2px;}
+  .input{
+    width:100%; height:52px; margin-top:10px; border-radius:13px; border:1px solid var(--line);
+    background:#F9FBFE; padding:0 14px; font-size:15px; color:var(--ink); font-family:inherit;
+    outline:none; transition:border-color .18s, box-shadow .18s, background .18s;
+  }
+  .input::placeholder{color:#B6BECB;}
+  .input:focus{border-color:var(--brand); background:#fff; box-shadow:0 0 0 4px rgba(11,99,246,.1);}
+  .hint{margin:10px 0 0; font-size:11.5px; color:var(--ter); line-height:1.6;}
+  .probe{margin-top:10px; font-size:12px; display:none; align-items:center; gap:6px;}
+  .probe.show{display:flex;}
+  .probe.ok{color:var(--ok);}
+  .probe.bad{color:var(--danger);}
+  .probe.wait{color:var(--ter);}
+  .spinner{width:12px; height:12px; border:2px solid rgba(107,114,128,.25); border-top-color:var(--sub);
+    border-radius:50%; animation:spin .7s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+
+  /* ===== 扫描页 ===== */
+  .scan-head{background:#fff; padding:14px 18px; border-bottom:1px solid var(--line); flex:none;}
+  .scan-status{display:flex; justify-content:space-between; font-size:12.5px; color:var(--sub);}
+  .scan-status b{color:var(--brand); font-variant-numeric:tabular-nums;}
+  .track{height:3px; background:var(--line); border-radius:2px; margin-top:10px; overflow:hidden;}
+  .fill{height:100%; width:0; background:var(--brand); border-radius:2px; transition:width .3s linear;}
+
+  .found{
+    display:flex; align-items:center; gap:12px; background:#fff; border-radius:15px;
+    padding:12px 12px 12px 14px; margin-bottom:8px; border:1px solid #F1F4F9;
+    animation:pop .28s cubic-bezier(.2,.9,.3,1.2);
+  }
+  @keyframes pop{from{opacity:0; transform:translateY(8px) scale(.98);} to{opacity:1; transform:none;}}
+  .fico{width:36px; height:36px; border-radius:11px; background:var(--brand-light); color:var(--brand);
+    display:flex; align-items:center; justify-content:center; font-size:17px; flex:none;}
+  .fhost{font-size:14px; font-weight:700; color:var(--ink);}
+  .furl{font-size:11px; color:var(--ter); margin-top:2px; font-family:ui-monospace,Menlo,monospace;}
+  .fadd{
+    height:34px; padding:0 14px; border-radius:9px; border:none; cursor:pointer; font-family:inherit;
+    background:var(--brand-light); color:var(--brand); font-size:12px; font-weight:700; flex:none;
+  }
+  .fadd.done{background:#F1F4F9; color:var(--ter); pointer-events:none;}
+
+  /* ===== 主容器模拟 ===== */
+  #v-main{background:#fff; padding-top:0;}
+  #v-main .mhead{
+    flex:none; display:flex; align-items:center; gap:4px; padding:8px 8px; background:#fff;
+    border-bottom:1px solid var(--line); padding-top:46px;
+  }
+  #v-main .mhead .ic{width:38px; height:38px; font-size:19px; border-radius:11px; display:flex;
+    align-items:center; justify-content:center; color:var(--ink); cursor:pointer;}
+  #v-main .mhead .ic:active{background:#F3F5F9;}
+  #v-main .mtitle{flex:1; text-align:center; font-size:15px; font-weight:700; color:var(--ink);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .progress{height:2px; background:var(--brand); width:0; flex:none; transition:width .4s;}
+
+  .webpage{flex:1; overflow-y:auto; background:#F4F6FA;}
+  .webpage::-webkit-scrollbar{width:0;}
+  .wbanner{background:linear-gradient(135deg,#0B63F6,#3D8BFF); padding:22px 18px 26px; color:#fff;}
+  .wbanner h2{margin:0; font-size:19px; font-weight:800;}
+  .wbanner p{margin:6px 0 0; font-size:12px; opacity:.85;}
+  .wstats{display:flex; gap:10px; padding:0 14px; margin-top:-16px;}
+  .wstat{flex:1; background:#fff; border-radius:13px; padding:12px; box-shadow:0 4px 12px rgba(17,24,39,.07);}
+  .wstat .k{font-size:11px; color:var(--ter);}
+  .wstat .v{font-size:19px; font-weight:800; color:var(--ink); margin-top:4px;}
+  .wstat .v span{font-size:11px; color:var(--sub); font-weight:500;}
+  .wlist{margin:14px 14px 0; background:#fff; border-radius:14px; overflow:hidden;}
+  .wrow{display:flex; align-items:center; gap:10px; padding:13px 14px; border-bottom:1px solid #F3F5F9; font-size:13px;}
+  .wrow:last-child{border-bottom:none;}
+  .wrow .n{flex:1; color:var(--ink);}
+  .wrow .s{font-size:11px; padding:2px 8px; border-radius:6px; background:#E9F9F1; color:var(--ok); font-weight:600;}
+  .wrow .s.warn{background:#FFF6E8; color:var(--warn);}
+
+  .menu{
+    position:absolute; right:14px; top:96px; z-index:80; background:#fff; border-radius:13px;
+    box-shadow:0 12px 34px rgba(17,24,39,.18); padding:6px; min-width:150px;
+    animation:pop .18s ease;
+  }
+  .menu.hidden{display:none;}
+  .menu div{padding:11px 14px; font-size:13.5px; color:var(--ink); border-radius:9px; cursor:pointer;}
+  .menu div:active{background:#F3F5F9;}
+  .menu div.del{color:var(--danger);}
+
+  /* ===== 设置 ===== */
+  .scard{background:#fff; border-radius:16px; border:1px solid #F1F4F9; margin-bottom:14px; overflow:hidden;}
+  .srow{display:flex; align-items:center; gap:12px; padding:16px;}
+  .srow + .srow{border-top:1px solid #F3F5F9;}
+  .sicon{width:34px; height:34px; border-radius:10px; background:var(--brand-light); color:var(--brand);
+    display:flex; align-items:center; justify-content:center; font-size:16px; flex:none;}
+  .slab{flex:1; min-width:0;}
+  .slab .k{font-size:14px; color:var(--ink); font-weight:600;}
+  .slab .v{font-size:12px; color:var(--ter); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .chip{font-size:12px; color:var(--brand); background:var(--brand-light); padding:7px 12px; border-radius:9px; font-weight:700; cursor:pointer; flex:none;}
+  .switch{width:44px; height:26px; border-radius:20px; background:#DDE2EB; position:relative; flex:none; cursor:pointer; transition:background .2s;}
+  .switch.on{background:var(--brand);}
+  .switch i{position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:#fff;
+    transition:left .2s; box-shadow:0 1px 3px rgba(0,0,0,.2);}
+  .switch.on i{left:21px;}
+  .about{font-size:11.5px; color:var(--ter); line-height:1.8; padding:0 6px;}
+
+  /* ===== 命名弹窗 ===== */
+  .modal{position:absolute; inset:0; z-index:150; background:rgba(17,24,39,.42);
+    display:flex; align-items:center; justify-content:center; padding:0 24px;
+    opacity:1; transition:opacity .2s;}
+  .modal.hidden{display:none;}
+  .sheet{width:100%; background:#fff; border-radius:20px; padding:22px 20px 16px; animation:pop .24s cubic-bezier(.2,.9,.3,1.15);}
+  .sheet h3{margin:0; font-size:16px; color:var(--ink); font-weight:800;}
+  .sheet p{margin:8px 0 0; font-size:12.5px; color:var(--sub); line-height:1.6;}
+  .sheet .input{margin-top:14px;}
+  .sheet .row{display:flex; gap:10px; margin-top:16px;}
+  .sheet .btn{height:46px; font-size:14px;}
+  .sheet .btn.plain{background:#F1F4F9; color:var(--sub);}
+
+  /* ===== Toast ===== */
+  .toast{
+    position:absolute; left:50%; bottom:110px; transform:translateX(-50%) translateY(12px);
+    background:rgba(17,24,39,.9); color:#fff; padding:10px 18px; border-radius:12px;
+    font-size:12.5px; opacity:0; pointer-events:none; transition:all .22s; z-index:200;
+    max-width:300px; text-align:center; line-height:1.5;
+  }
+  .toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+
+  /* ===== 右侧说明 ===== */
+  .notes{color:#8C9AB4; max-width:320px; font-size:13px; line-height:1.9;}
+  .notes h2{color:#fff; font-size:19px; margin:0 0 6px; letter-spacing:-.2px;}
+  .notes .sub{color:#5F7392; font-size:12px; margin-bottom:20px;}
+  .notes ul{padding-left:18px; margin:0;}
+  .notes li{margin-bottom:9px;}
+  .notes b{color:#C7D5EC; font-weight:600;}
+  .notes .kbd{display:inline-block; padding:1px 7px; border-radius:5px; background:#1B2436; color:#93A7C6;
+    font-size:11.5px; font-family:ui-monospace,Menlo,monospace;}
+  @media (max-width:900px){ body{gap:24px; padding:20px 12px;} .notes{max-width:390px;} }
+</style>
+</head>
+<body>
+
+<!-- ===================== 手机 ===================== -->
+<div class="phone">
+  <div class="statusbar" id="statusbar">
+    <span>9:41</span>
+    <div class="icons">
+      <div class="sig"><i style="height:4px"></i><i style="height:6px"></i><i style="height:8px"></i><i style="height:11px"></i></div>
+      <span style="font-size:11px">5G</span>
+      <div class="batt"></div>
+    </div>
+  </div>
+
+  <!-- ========== 视图 1：我的系统 ========== -->
+  <div class="view" id="v-home">
+    <div class="hd">
+      <div class="hd-title" id="hd-title" onclick="tapTitle()">
+        <h1>我的系统</h1>
+        <p id="home-count">局域网内已添加 2 个系统</p>
+      </div>
+      <div class="ic ghost" onclick="go('settings')" title="设置">⚙</div>
+      <div class="ic solid" onclick="openAdd()" title="添加连接">＋</div>
+    </div>
+    <div class="scroll" id="home-scroll">
+      <div id="home-list"></div>
+      <div class="empty" id="home-empty" style="display:none">
+        <div class="ring">📡</div>
+        <h3>还没有添加系统</h3>
+        <p>把局域网里的系统地址加进来，点一下就能进入，不用再记 IP 和端口。</p>
+      </div>
+      <div class="tipbox" id="home-tip" style="display:none" onclick="go('scan')">
+        扫描会遍历本机所在网段的 6 个常见 Web 端口，只做连通性探测。<b>点这里试试 →</b>
+      </div>
+    </div>
+    <div class="bottom">
+      <button class="btn soft" id="btn-scan" style="display:none" onclick="go('scan')">📡 扫描局域网</button>
+      <button class="btn primary" onclick="openAdd()">＋ 添加连接</button>
+    </div>
+  </div>
+
+  <!-- ========== 视图 2：添加连接 ========== -->
+  <div class="view hidden" id="v-add">
+    <div class="hdbar">
+      <div class="ic" onclick="go('home')">‹</div>
+      <div class="t" id="add-title">添加连接</div>
+      <div class="ic" style="visibility:hidden">‹</div>
+    </div>
+    <div class="scroll">
+      <div class="form">
+        <div class="fcard">
+          <div class="lab">系统名称</div>
+          <input class="input" id="f-name" placeholder="如：生产管理系统">
+          <div class="lab" style="margin-top:18px">访问地址</div>
+          <input class="input" id="f-url" placeholder="192.168.1.20:8080" inputmode="url">
+          <p class="hint">支持 IP:端口、域名或完整地址；未写协议时默认按 http 处理。</p>
+          <div class="probe" id="f-probe"></div>
+          <button class="btn primary block" style="margin-top:18px" onclick="saveForm()">保存并进入</button>
+        </div>
+        <button class="btn" style="background:transparent;color:var(--brand);margin-top:6px" onclick="go('scan')">扫描局域网添加</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== 视图 3：扫描局域网 ========== -->
+  <div class="view hidden" id="v-scan">
+    <div class="hdbar">
+      <div class="ic" onclick="stopScan();go('home')">‹</div>
+      <div class="t">扫描局域网</div>
+      <div class="ic" onclick="startScan()" title="重新扫描">↻</div>
+    </div>
+    <div class="scan-head">
+      <div class="scan-status">
+        <span id="scan-text">正在获取本机网络信息…</span>
+        <b id="scan-pct">0%</b>
+      </div>
+      <div class="track"><div class="fill" id="scan-fill"></div></div>
+    </div>
+    <div class="scroll" id="scan-scroll">
+      <div id="scan-list"></div>
+      <div class="empty" id="scan-empty" style="display:none">
+        <div class="ring">🛰</div>
+        <h3>没有发现可用服务</h3>
+        <p>同一网段内未发现可访问的 Web 服务，可改用「添加连接」手动填写地址。</p>
+      </div>
+    </div>
+    <div class="bottom">
+      <button class="btn primary" onclick="addAll()">全部添加</button>
+    </div>
+  </div>
+
+  <!-- ========== 视图 4：主容器 ========== -->
+  <div class="view hidden" id="v-main">
+    <div class="mhead">
+      <div class="ic" onclick="closeMain()">‹</div>
+      <div class="mtitle" id="main-title">生产管理系统</div>
+      <div class="ic" onclick="toggleMenu()">⋮</div>
+    </div>
+    <div class="progress" id="main-progress"></div>
+    <div class="webpage">
+      <div class="wbanner">
+        <h2 id="web-greet">生产管理系统</h2>
+        <p>今天是 12 月 7 日 星期一 · 已同步</p>
+      </div>
+      <div class="wstats">
+        <div class="wstat"><div class="k">今日工单</div><div class="v">28<span> 单</span></div></div>
+        <div class="wstat"><div class="k">待处理</div><div class="v">6<span> 单</span></div></div>
+        <div class="wstat"><div class="k">达成率</div><div class="v">94<span>%</span></div></div>
+      </div>
+      <div class="wlist">
+        <div class="wrow"><div class="n">WO-20261207-001 · 壳体组装</div><div class="s">进行中</div></div>
+        <div class="wrow"><div class="n">WO-20261207-002 · 喇叭测试</div><div class="s warn">待料</div></div>
+        <div class="wrow"><div class="n">WO-20261207-003 · 包装入库</div><div class="s">已完成</div></div>
+        <div class="wrow"><div class="n">WO-20261206-018 · 电池配对</div><div class="s">已完成</div></div>
+      </div>
+      <div style="height:24px"></div>
+    </div>
+    <div class="menu hidden" id="main-menu">
+      <div onclick="toast('已刷新页面')">刷新</div>
+      <div onclick="toast('已复制当前地址')">复制地址</div>
+      <div onclick="toast('进入设置')">设置</div>
+    </div>
+  </div>
+
+  <!-- ========== 视图 5：设置 ========== -->
+  <div class="view hidden" id="v-settings">
+    <div class="hdbar">
+      <div class="ic" onclick="go('home')">‹</div>
+      <div class="t">设置</div>
+      <div class="ic" style="visibility:hidden">‹</div>
+    </div>
+    <div class="scroll">
+      <div class="scard" style="margin-top:16px">
+        <div class="srow">
+          <div class="sicon">🖥</div>
+          <div class="slab">
+            <div class="k">当前系统</div>
+            <div class="v" id="set-current">生产管理系统 · http://192.168.1.20:8080</div>
+          </div>
+          <div class="chip" onclick="go('home')">切换</div>
+        </div>
+      </div>
+      <div class="scard">
+        <div class="srow" onclick="toast('已清理 Cookie 与缓存')">
+          <div class="sicon">🧹</div>
+          <div class="slab"><div class="k">清除缓存</div><div class="v">Cookie、DOM Storage、WebView 缓存</div></div>
+          <div style="color:var(--ter)">›</div>
+        </div>
+        <div class="srow" onclick="toggleLock(this)">
+          <div class="sicon">🔒</div>
+          <div class="slab"><div class="k">启动锁</div><div class="v">打开 App 时先验证身份</div></div>
+          <div class="switch" id="sw-lock"><i></i></div>
+        </div>
+      </div>
+      <div class="about">
+        应用：移动应用容器<br>
+        版本：2.0.0 (2) · 自研实现<br>
+        包名：com.lowcode.mobilehub<br>
+        支持 Android 7.0+（API 24 ~ 34）
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <!-- 命名弹窗：扫到服务但读不到网页标题时使用 -->
+  <div class="modal hidden" id="name-modal">
+    <div class="sheet">
+      <h3>给这个系统起个名字</h3>
+      <p>没读到网页标题，填一个方便识别的名称（默认用 IP:端口）</p>
+      <input class="input" id="modal-name" placeholder="如：质量看板">
+      <div class="row">
+        <button class="btn plain" onclick="closeModal()">取消</button>
+        <button class="btn primary" onclick="confirmModal()">添加</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== 说明 ===================== -->
+<div class="notes">
+  <h2>MobileHub 2.0 交互原型</h2>
+  <div class="sub">局域网多系统门户 · 可点击</div>
+  <ul>
+    <li><b>首页</b>列出已添加系统，进页面时先显示「检测中」，随后变<b>在线 / 离线</b>；点卡片进入。</li>
+    <li><b>扫描局域网是隐藏的</b>：连点左上角「我的系统」标题 <span class="kbd">6</span> 次才会出现按钮（本次运行有效）。</li>
+    <li><b>添加连接</b>只填 <span class="kbd">IP:端口</span> 也行，会自动补 http 并做连通性探测。</li>
+    <li><b>扫描局域网</b>会走一遍进度，命中后先读出网页标题当名字；<b>读不到名字的条目会弹框让你命名</b>，可单个或全部添加。</li>
+    <li><b>主容器</b>是进去之后的 WebView 外壳，右上 <span class="kbd">⋮</span> 有菜单。</li>
+    <li>数据只存在本地原型内存里，刷新页面即恢复初始两条示例。</li>
+  </ul>
+</div>
+
+<script>
+/* ===================== 状态 ===================== */
+const S = {
+  systems: [
+    { id: 'a1', name: '生产管理系统', url: 'http://192.168.1.20:8080', status: 1, alive: true },
+    { id: 'a2', name: '仓储 WMS',     url: 'http://192.168.1.31:8000', status: 2, alive: false }
+  ],
+  current: null,
+  editing: null,
+  scanTimer: null,
+  scanPct: 0,
+  found: [],
+  added: [],
+  lockOn: true,
+  scanUnlocked: false,
+  probingIds: [],
+  tapCount: 0,
+  lastTapAt: 0
+};
+
+const $ = id => document.getElementById(id);
+
+/* ===================== 视图切换 ===================== */
+function go(name) {
+  ['home','add','scan','main','settings'].forEach(k => {
+    const v = $('v-' + k);
+    if (!v) return;
+    v.classList.toggle('hidden', k !== name);
+  });
+  const v = $('v-' + name);
+  v.classList.remove('anim');
+  void v.offsetWidth;
+  v.classList.add('anim');
+  $('statusbar').classList.remove('light');
+
+  if (name === 'home') { renderHome(); stopScan(); probeHome(); }
+  if (name === 'settings') { renderSettings(); }
+  if (name === 'scan') { resetScan(); startScan(); }
+}
+
+/* ===================== 隐藏入口：连点标题 6 下 ===================== */
+function tapTitle() {
+  const now = Date.now();
+  if (now - S.lastTapAt > 1500) S.tapCount = 0;
+  S.lastTapAt = now;
+  S.tapCount++;
+
+  if (S.tapCount >= 6) {
+    S.tapCount = 0;
+    if (!S.scanUnlocked) {
+      S.scanUnlocked = true;
+      applyGate();
+      toast('已开启局域网扫描（本次运行有效）');
+    }
+  }
+}
+
+function applyGate() {
+  $('btn-scan').style.display = S.scanUnlocked ? 'flex' : 'none';
+  renderHome();
+}
+
+/* ===================== 连接状态探测（模拟） ===================== */
+function probeHome() {
+  const items = S.systems.slice();
+  if (!items.length) return;
+  S.probingIds = items.map(x => x.id);
+  renderHome();
+
+  items.forEach((x, i) => {
+    setTimeout(() => {
+      S.probingIds = S.probingIds.filter(id => id !== x.id);
+      const t = S.systems.find(s => s.id === x.id);
+      if (t) t.status = x.alive === false ? 2 : 1;
+      renderHome();
+    }, 420 + i * 380);
+  });
+}
+
+function statusOf(s) {
+  if (S.probingIds.includes(s.id)) return { cls: 'unk', text: '检测中', color: 'var(--ter)' };
+  if (s.status === 1) return { cls: 'on', text: '在线', color: 'var(--ok)' };
+  if (s.status === 2) return { cls: 'off', text: '离线', color: 'var(--ter)' };
+  return { cls: 'unk', text: '', color: '' };
+}
+
+/* ===================== 首页 ===================== */
+function renderHome() {
+  const list = $('home-list');
+  const empty = $('home-empty');
+  const tip = $('home-tip');
+
+  if (!S.systems.length) {
+    list.innerHTML = '';
+    empty.style.display = 'block';
+    $('home-count').textContent = '尚未添加任何系统';
+    tip.style.display = S.scanUnlocked ? 'block' : 'none';
+    return;
+  }
+  empty.style.display = 'none';
+  tip.style.display = 'none';
+  $('home-count').textContent = '局域网内已添加 ' + S.systems.length + ' 个系统';
+
+  list.innerHTML = S.systems.map(s => {
+    const st = statusOf(s);
+    return `
+    <div class="card" onclick="openMain('${s.id}')">
+      <div class="ava">${esc((s.name || '?').slice(0,1).toUpperCase())}</div>
+      <div class="cbody">
+        <div class="crow">
+          <div class="cname">${esc(s.name)}</div>
+          <div class="dot ${st.cls}"></div>
+          <div class="cstatus" style="color:${st.color}">${st.text}</div>
+        </div>
+        <div class="curl">${esc(s.url)}</div>
+      </div>
+      <div class="more" onclick="event.stopPropagation();rowMenu('${s.id}')">⋮</div>
+    </div>`;
+  }).join('');
+}
+
+function rowMenu(id) {
+  const s = S.systems.find(x => x.id === id);
+  if (!s) return;
+  const act = prompt('操作「' + s.name + '」：输入 1 改名，输入 2 删除', '1');
+  if (act === '1') {
+    const n = prompt('新的系统名称', s.name);
+    if (n && n.trim()) { s.name = n.trim(); renderHome(); toast('已保存'); }
+  } else if (act === '2') {
+    if (confirm('确定删除「' + s.name + '」？只移除本地记录，不影响服务器。')) {
+      S.systems = S.systems.filter(x => x.id !== id);
+      renderHome();
+      toast('已删除');
+    }
+  }
+}
+
+/* ===================== 添加连接 ===================== */
+function openAdd() {
+  S.editing = null;
+  $('add-title').textContent = '添加连接';
+  $('f-name').value = '';
+  $('f-url').value = '';
+  $('f-probe').className = 'probe';
+  $('f-probe').textContent = '';
+  go('add');
+  setTimeout(() => $('f-name').focus(), 260);
+}
+
+function normalize(raw) {
+  let s = (raw || '').trim();
+  if (!s) return '';
+  if (!s.includes('://')) s = 'http://' + s;
+  while (s.endsWith('/')) s = s.slice(0, -1);
+  return s;
+}
+
+function saveForm() {
+  const name = $('f-name').value.trim();
+  const url = normalize($('f-url').value);
+
+  if (!name) { toast('请填写系统名称'); $('f-name').focus(); return; }
+  if (!url || !/^https?:\/\/[^\/\s]+/i.test(url)) { toast('请填写访问地址'); $('f-url').focus(); return; }
+  if (S.systems.some(s => s.url === url)) { toast('该地址已存在'); return; }
+
+  const item = { id: 'n' + Date.now(), name, url, status: 1, alive: true };
+  S.systems.unshift(item);
+
+  // 模拟探测反馈
+  const p = $('f-probe');
+  p.className = 'probe show wait';
+  p.innerHTML = '<span class="spinner"></span><span>正在检测连通性…</span>';
+
+  setTimeout(() => {
+    p.className = 'probe show ok';
+    p.innerHTML = '<span>●</span><span>连接正常，即将进入</span>';
+    setTimeout(() => openMain(item.id), 520);
+  }, 700);
+}
+
+/* ===================== 扫描 ===================== */
+const MOCK_FOUND = [
+  { ip: '192.168.1.20', port: 8080, title: '生产管理系统' },
+  { ip: '192.168.1.31', port: 8000, title: '仓储 WMS' },
+  { ip: '192.168.1.45', port: 80,   title: '' },
+  { ip: '192.168.1.87', port: 5000, title: '' },
+  { ip: '192.168.1.120', port: 443, title: '质量看板' }
+];
+
+function urlOf(f) {
+  const scheme = f.port === 443 ? 'https' : 'http';
+  const base = (f.port === 80 || f.port === 443);
+  return scheme + '://' + f.ip + (base ? '' : ':' + f.port);
+}
+function labelOf(f) {
+  return f.ip + ((f.port === 80 || f.port === 443) ? '' : ':' + f.port);
+}
+
+function resetScan() {
+  S.found = [];
+  S.added = [];
+  S.scanPct = 0;
+  $('scan-list').innerHTML = '';
+  $('scan-empty').style.display = 'none';
+  $('scan-fill').style.width = '0%';
+  $('scan-pct').textContent = '0%';
+  $('scan-text').textContent = '正在获取本机网络信息…';
+}
+
+function startScan() {
+  stopScan();
+  resetScan();
+
+  setTimeout(() => {
+    $('scan-text').textContent = '正在扫描 192.168.1.x · 0/1524';
+
+    S.scanTimer = setInterval(() => {
+      S.scanPct += 2 + Math.random() * 4;
+      if (S.scanPct > 100) S.scanPct = 100;
+
+      const done = Math.round(S.scanPct / 100 * 1524);
+      $('scan-fill').style.width = S.scanPct + '%';
+      $('scan-pct').textContent = Math.round(S.scanPct) + '%';
+      if (S.scanPct < 100) {
+        $('scan-text').textContent = '正在扫描 192.168.1.x · ' + done + '/1524';
+      }
+
+      // 按进度逐个刷出结果
+      const shouldShow = Math.floor(S.scanPct / 20);
+      while (S.found.length < shouldShow && S.found.length < MOCK_FOUND.length) {
+        pushFound(MOCK_FOUND[S.found.length]);
+      }
+
+      if (S.scanPct >= 100) {
+        stopScan();
+        $('scan-text').textContent = '扫描完成，发现 ' + S.found.length + ' 个服务';
+        $('scan-pct').textContent = '100%';
+        if (!S.found.length) $('scan-empty').style.display = 'block';
+      }
+    }, 200);
+  }, 600);
+}
+
+function stopScan() {
+  if (S.scanTimer) { clearInterval(S.scanTimer); S.scanTimer = null; }
+}
+
+function pushFound(f) {
+  S.found.push(f);
+  const url = urlOf(f);
+  const exists = S.systems.some(s => s.url === url);
+  if (exists) S.added.push(url);
+
+  const hasName = !!(f.title && f.title.trim());
+  const headline = hasName ? f.title : labelOf(f);
+  const subline = hasName ? (url + ' · ' + labelOf(f)) : url;
+
+  const el = document.createElement('div');
+  el.className = 'found';
+  el.innerHTML = `
+    <div class="fico">${hasName ? '🖧' : '❓'}</div>
+    <div style="flex:1;min-width:0">
+      <div class="fhost">${esc(headline)}</div>
+      <div class="furl">${esc(subline)}</div>
+    </div>
+    <button class="fadd ${exists ? 'done' : ''}" ${exists ? '' : `onclick="tapAdd(this,'${url}','${labelOf(f)}','${esc(f.title || '')}')"`}>
+      ${exists ? '已添加' : '添加'}
+    </button>`;
+  $('scan-list').appendChild(el);
+}
+
+/* 有名称直接加；没有名称先弹框让用户起名 */
+function tapAdd(btn, url, label, title) {
+  if (S.systems.some(s => s.url === url)) return;
+  if (title) {
+    finishAdd(btn, url, title);
+    return;
+  }
+  pendingAdd = { btn, url, label };
+  $('modal-name').value = label;
+  $('name-modal').classList.remove('hidden');
+  setTimeout(() => {
+    const inp = $('modal-name');
+    inp.focus();
+    inp.setSelectionRange(inp.value.length, inp.value.length);
+  }, 80);
+}
+
+let pendingAdd = null;
+
+function closeModal() {
+  $('name-modal').classList.add('hidden');
+  pendingAdd = null;
+}
+
+function confirmModal() {
+  if (!pendingAdd) return;
+  const name = ($('modal-name').value || '').trim() || pendingAdd.label;
+  const { btn, url } = pendingAdd;
+  $('name-modal').classList.add('hidden');
+  pendingAdd = null;
+  finishAdd(btn, url, name);
+}
+
+function finishAdd(btn, url, name) {
+  if (S.systems.some(s => s.url === url)) return;
+  S.systems.unshift({ id: 's' + Date.now(), name, url, status: 1, alive: true });
+  S.added.push(url);
+  if (btn) {
+    btn.classList.add('done');
+    btn.textContent = '已添加';
+  }
+  toast('已添加 ' + name);
+}
+
+function addAll() {
+  let n = 0;
+  S.found.forEach(f => {
+    const url = urlOf(f);
+    if (!S.systems.some(s => s.url === url)) {
+      const name = (f.title && f.title.trim()) ? f.title : labelOf(f);
+      S.systems.unshift({ id: 's' + Date.now() + n, name, url, status: 1, alive: true });
+      S.added.push(url);
+      n++;
+    }
+  });
+  if (!n) { toast('没有新的可添加项'); return; }
+  toast('已添加 ' + n + ' 个系统');
+  setTimeout(() => go('home'), 600);
+}
+
+/* ===================== 主容器 ===================== */
+function openMain(id) {
+  const s = S.systems.find(x => x.id === id);
+  if (!s) return;
+  S.current = s;
+  s.status = 1;
+  $('main-title').textContent = s.name;
+  $('web-greet').textContent = s.name;
+  $('main-menu').classList.add('hidden');
+
+  go('main');
+  $('statusbar').classList.add('light');
+
+  // 模拟加载进度
+  const bar = $('main-progress');
+  bar.style.width = '0%';
+  setTimeout(() => { bar.style.width = '62%'; }, 60);
+  setTimeout(() => { bar.style.width = '100%'; }, 420);
+  setTimeout(() => { bar.style.width = '0%'; }, 900);
+}
+
+function closeMain() {
+  go('home');
+}
+
+function toggleMenu() {
+  $('main-menu').classList.toggle('hidden');
+}
+
+/* ===================== 设置 ===================== */
+function renderSettings() {
+  const c = S.current || S.systems[0];
+  $('set-current').textContent = c ? (c.name + ' · ' + c.url) : '未选择系统';
+}
+
+function toggleLock(row) {
+  S.lockOn = !S.lockOn;
+  $('sw-lock').classList.toggle('on', S.lockOn);
+  toast(S.lockOn ? '已开启启动锁' : '已关闭启动锁');
+}
+
+/* ===================== 工具 ===================== */
+let toastTimer = null;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 1600);
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+}
+
+/* ===================== 启动 ===================== */
+document.addEventListener('click', e => {
+  const menu = $('main-menu');
+  if (!menu.classList.contains('hidden') && !e.target.closest('#main-menu') && !e.target.closest('.mhead')) {
+    menu.classList.add('hidden');
+  }
+});
+
+renderHome();
+renderSettings();
+$('sw-lock').classList.add('on');
+</script>
+</body>
+</html>

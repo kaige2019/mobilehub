@@ -1,0 +1,240 @@
+# MobileHub 2.0 · 局域网多系统连接管理器
+
+自研 Android 端「门户外壳」，把局域网里分散的 Web / 低代码系统（OA、工单、报表、PDA 作业页……）收在一个 App 里：首页是系统清单，点一个进一个；不想手输 IP，还可以一键扫描同网段自动发现。
+
+> 本项目是**独立自研实现**，不包含、不修改、不反编译任何第三方商业客户端代码，也未复用其资源与逻辑，仅作为技术研究与企业私有化部署样例。
+
+---
+
+## 一、它解决什么问题
+
+企业内网的系统往往散在十几台服务器上，端口各不相同，员工记不住也找不到入口。2.0 把「单服务器容器」改成「多系统门户」：
+
+| 能力 | 说明 |
+| --- | --- |
+| 连接列表首页 | 卡片展示已添加系统（首字图标、名称、地址）；进页面时并发探测一遍，显示 **在线 / 离线 / 检测中** |
+| 添加连接 | 名称 + 地址即存即用；只写 `IP:端口` 时自动补 `http://`，保存前做 2 秒 HEAD 连通性探测 |
+| 局域网扫描（隐藏） | 默认不显示入口，在首页标题上**连点 6 下**才出现（本次运行有效）。自动取本机 `/24` 网段，并发探测 6 个常见 Web 端口（80/8080/8000/5000/443/8888）；命中后读一次首页 `<title>` 作为**建议名称**，读不到就在添加时弹框让你命名，支持单个或全部添加 |
+| 编辑与删除 | 每张卡片右侧菜单可改名、改地址、删除 |
+| WebView 主容器 | 自定义顶栏、进度条、标题同步、返回键接管、深链入口 |
+| JSBridge | 网页调用原生：扫码、定位、震动、剪贴板、Toast、换标题、打开设置 |
+| 扫码 | Camera2 预览 + ZXing 解码，自绘取景框，支持手电筒与连续帧节流 |
+| 文件上传 | 接管 `<input type="file">`，走系统文件选择器回传 URI |
+| 文件下载 | 走系统 DownloadManager，带通知栏进度 |
+| 会话保持 | Cookie 持久化 + Token 读写接口，进程重启不掉登录 |
+| 错误兜底 | 主框架加载失败时展示可重试的错误页，区分断网与服务器异常 |
+| 安全策略 | 自签证书显式二次确认、明文流量可配置、AndroidManifest 最小权限 |
+
+---
+
+## 二、技术选型
+
+- 语言：Java 17（无 Kotlin 运行时依赖，包体更小、编译更快）
+- 构建：Gradle 8.7 + AGP 8.5.2
+- 最低版本：Android 7.0（API 24），目标 API 34
+- 依赖仅三个：
+  - `androidx.appcompat:appcompat:1.7.0`
+  - `com.google.android.material:material:1.12.0`
+  - `com.google.zxing:core:3.5.3`
+- 相机：Camera2 原生 API（不用第三方扫码库，便于替换与审计）
+
+---
+
+## 三、工程结构
+
+```
+MobileHub/
+├─ app/
+│  ├─ build.gradle                 # 包名、版本号、签名配置
+│  ├─ proguard-rules.pro
+│  └─ src/main/
+│     ├─ AndroidManifest.xml
+│     ├─ java/com/lowcode/mobilehub/
+│     │  ├─ App.java               # Application 入口
+│     │  ├─ ui/SplashActivity.java # 品牌启动页
+│     │  ├─ ui/HomeActivity.java   # 系统列表首页（连接管理）
+│     │  ├─ ui/AddConnectionActivity.java # 添加 / 编辑连接 + 连通性探测
+│     │  ├─ ui/LanScanActivity.java      # 局域网扫描与批量添加
+│     │  ├─ ui/MainActivity.java   # 主容器（WebView / 菜单 / 下载 / 上传）
+│     │  ├─ ui/SettingsActivity.java     # 设置（缓存、会话、启动锁、关于）
+│     │  ├─ ui/ScanActivity.java   # 扫码（Camera2 + ZXing）
+│     │  ├─ ui/ScanOverlayView.java# 取景框绘制
+│     │  ├─ ui/ServerSetupActivity.java  # 1.x 单服务器配置页（2.0 已停用，保留备查）
+│     │  ├─ model/Connection.java  # 连接实体（id/name/url/最近使用/在线状态）
+│     │  ├─ data/ConnectionStore.java    # 连接列表持久化（SharedPreferences + JSON）
+│     │  ├─ net/LanScanner.java    # 局域网端口探测（96 线程 / 220ms 超时）
+│     │  ├─ web/Bridge.java        # JSBridge 实现
+│     │  ├─ web/NetworkState.java  # 网络状态
+│     │  └─ util/Prefs.java        # 配置中心
+│     └─ res/                      # 布局、图标、主题、字符串
+├─ demo/bridge-demo.html           # 桥接能力演示页（可放到服务器上验证）
+├─ keystore.properties             # 签名参数（release.jks 同目录）
+├─ release.jks                     # 自签名密钥库
+├─ build.ps1                       # 一键构建脚本
+└─ local.properties                # SDK 路径
+```
+
+---
+
+## 四、构建
+
+### 1. 环境要求
+
+- JDK 17
+- Android SDK：platform-tools、platforms;android-34、build-tools;34.0.0
+- Gradle 8.7（或直接用工程自带脚本）
+
+### 2. 一键构建
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+# 或指定 debug
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -Task assembleDebug
+```
+
+产物：`app\build\outputs\apk\release\app-release.apk`
+
+### 3. 换机器 / 换 SDK 路径
+
+改两处：
+
+- `local.properties` → `sdk.dir=D\:\\android-dev\\sdk`
+- `build.ps1` 顶部三个变量（JDK / SDK / Gradle）
+
+---
+
+## 五、定制成你自己的 App
+
+| 想改什么 | 改哪里 |
+| --- | --- |
+| 应用名 | `res/values/strings.xml` → `app_name` |
+| 包名 | `app/build.gradle` → `namespace` 与 `applicationId`（两处一起改） |
+| 版本号 | `app/build.gradle` → `versionCode` / `versionName` |
+| 图标 | `res/drawable/ic_launcher_foreground.xml`（前景）+ `values/ic_launcher_background.xml`（底色） |
+| 主题色 | `res/values/colors.xml` → `brand` / `brand_dark` / `brand_light` |
+| 预置系统 | `ConnectionStore.upsert()` 里写初始 `Connection` 对象 |
+| 扫描端口 | `net/LanScanner.java` → `DEFAULT_PORTS` |
+| 扫描超时 / 并发 | `net/LanScanner.java` → `CONNECT_TIMEOUT_MS` / `THREADS` |
+| 启动页文案 | `strings.xml` → `app_slogan` |
+
+**改包名后必须重新生成签名**（否则与旧包冲突），命令见第九节。
+
+---
+
+## 六、JSBridge 接口
+
+容器注入对象 `window.MobileHub`。同步方法直接返回，异步方法带 `callbackId`，结果通过 `window.__mhCallback(id, res)` 回传。
+
+```js
+window.__mhCallback = function (id, res) {
+  // res = { code: 0, message: "ok", data: {...} }
+  console.log(id, res);
+};
+```
+
+### 同步接口
+
+| 方法 | 返回 | 说明 |
+| --- | --- | --- |
+| `MobileHub.getVersion()` | string | 客户端版本号 |
+| `MobileHub.getPlatform()` | string | 如 `android/13` |
+| `MobileHub.getServer()` | string | 当前服务器地址 |
+| `MobileHub.getToken()` / `setToken(t)` | string / void | 会话令牌读写 |
+| `MobileHub.getUser()` / `setUser(u)` | string / void | 当前登录账号 |
+| `MobileHub.isNetworkAvailable()` | boolean | 当前是否有可用网络 |
+| `MobileHub.toast(msg)` | void | 原生 Toast |
+| `MobileHub.setTitle(t)` | void | 覆盖顶栏标题 |
+| `MobileHub.vibrate(ms)` | void | 震动（10–800ms） |
+| `MobileHub.copyToClipboard(text)` | void | 写剪贴板 |
+| `MobileHub.reload()` | void | 重载当前页 |
+| `MobileHub.close()` | void | 关闭容器 |
+| `MobileHub.openSettings()` | void | 打开客户端设置页 |
+| `MobileHub.openUrl(url)` | void | 交给系统浏览器/其他 App 打开 |
+
+### 异步接口
+
+| 方法 | 回调 data | 说明 |
+| --- | --- | --- |
+| `MobileHub.scan(cbId)` | `{ text }` | 扫码，取消返回 code=1 |
+| `MobileHub.getLocation(cbId)` | `{ latitude, longitude, accuracy }` | 最近一次定位 |
+
+返回码约定：`0` 成功，`1` 用户取消，`2` 权限被拒，`3` 服务不可用，`4` 无数据，`5+` 具体异常。
+
+---
+
+## 七、验证步骤
+
+1. 安装 APK，首启进入「我的系统」，空状态点「添加连接」。
+2. 只填 `192.168.1.20:8080` 这种 IP:端口，保存时应自动补成 `http://192.168.1.20:8080`，并显示连通性探测结果。
+3. 回到首页应出现该系统卡片；点卡片进入容器，确认页面加载、顶栏标题、返回键逐级回退正常。
+4. 手机连同一个 Wi-Fi，点「扫描局域网」，扫描完成后逐个或「全部添加」。
+5. 长按/点卡片右侧「⋮」测试编辑名称、删除。
+6. 在容器页进设置，确认「当前系统」显示正确，点「切换」能回到列表。
+7. 把 `demo/bridge-demo.html` 放到服务器目录，在容器里打开，逐项点按钮验证桥接。
+8. 断网后进入，应出现错误页并可重试。
+
+---
+
+## 八、已知边界
+
+- **扫描只做 TCP 端口连通性探测**，命中后再 GET 首页取 `<title>` 当建议名称（最多读 64KB、1.5s 超时）；标题取不到时列表显示 `IP:端口`，单个添加会弹框让用户命名，全部添加则用 `IP:端口` 落库。
+- 读标题时对内网自签证书放宽了校验（**仅限这次探测请求**，业务访问仍走 WebView 的证书确认弹窗）。
+- 扫描范围固定为本机所在 `/24` 网段（254 台 × 6 端口 ≈ 1524 次连接），跨网段/多 VLAN 场景需要手动添加。
+- 部分企业 Wi-Fi 开了 AP 隔离或客户端隔离，此时扫描将扫不到任何设备，属预期行为。
+- 列表上的在线状态点目前只在探测/进入时更新，没有做后台周期轮询。
+- 扫码解码在主线程之外做，但仍是逐帧轮询（180ms 节流），低端机上建议把分析分辨率降到 720p。
+- 启动锁目前只持久化开关状态，生物识别弹窗未接入（`USE_BIOMETRIC` 权限已声明，可直接接 `BiometricPrompt`）。
+- 未做多进程与推送；如需消息推送，建议接厂商通道（华为/小米/OPPO/vivo）。
+- 未做 H5 离线包与增量更新，缓存策略依赖 WebView 默认。
+
+---
+
+## 九、重新生成签名
+
+```powershell
+& "D:\android-dev\jdk17\jdk-17.0.21.1+2\bin\keytool.exe" -genkeypair -v `
+  -keystore release.jks -alias mobilehub -keyalg RSA -keysize 2048 -validity 10950 `
+  -storepass 你的密码 -keypass 你的密码 `
+  -dname "CN=YourCompany, OU=IT, O=YourCompany, L=Shenzhen, ST=Guangdong, C=CN"
+```
+
+同步修改 `keystore.properties` 中的 `storePassword` / `keyPassword`。**密钥库与密码请勿提交到公开仓库。**
+
+### 当前发布证书（2.2.0 起）
+
+- 文件：`release-2026.jks`，别名 `mobilehub`，密码见 `keystore.properties`
+- 算法：RSA **4096** / SHA256withRSA，有效期 10,950 天（30 年）
+- DN：`CN=MobileHub, OU=Mobile App, O=MobileHub Software, L=Shenzhen, ST=Guangdong, C=CN`
+- SHA-256 指纹：`46:85:6D:75:30:F0:07:6B:76:66:6B:25:72:51:FB:47:7F:5D:06:47:15:EA:8F:67:81:5C:9B:3B:62:C1:CC:8E`
+- 签名方案：**v1 + v2 + v3 全部通过**（v1 需要 `minSdk < 24` 才会生成，故 minSdk 定为 23）
+
+> 换证书后签名不一致，**覆盖安装会失败**，需先卸载旧版本再安装。旧 `release.jks` 保留在工程内，仅用于回滚历史版本，勿再用于新包。
+
+### 安装被系统拦住怎么办
+
+APK 用的是**自签名证书**，这在 Android 上是正常的（所有非商店分发的应用都如此）。免费 CA（Let's Encrypt 等）只签发网站 TLS 证书，**不能用于 APK 代码签名**，所以不存在"给 APK 加个免费证书"这回事。装不上时按下面排查：
+
+1. 允许「未知来源 / 安装未知应用」：设置 → 应用 → 特殊权限 → 安装未知应用，给文件管理器或浏览器授权。
+2. 关闭「纯净模式 / 外部来源应用检查」：华为、荣耀的纯净模式会直接拦下非商店包。
+3. Play Protect 提示「未知开发者」：选择「仍要安装」，或在 Play 商店 → Play Protect → 设置里临时关闭扫描。
+4. 提示「应用未安装 / 解析包错误」：多为旧版本未卸载（签名不一致）或下载不完整，先卸载再重装。
+5. 企业 MDM 管辖设备：需要把上面的 SHA-256 指纹加入白名单。
+
+---
+
+## 十、合规说明
+
+- 本项目为原创实现，用于技术研究与自有系统打包；不含任何第三方商业客户端的代码、资源或商标。
+- 若用于对外分发，请自行确认：应用名称与图标不侵犯他人商标；所连接系统的授权合法；收集设备信息的范围符合《个人信息保护法》与目标应用市场的审核要求。
+- 明文 HTTP 默认放行，仅为内网自签场景便利，生产环境建议在 `xml/network_security_config.xml` 收敛为域名白名单。
+
+---
+
+## 十一、版本记录
+
+| 版本 | 变更 |
+| --- | --- |
+| 2.2.0 | 「扫描局域网」改为隐藏入口（首页标题连点 6 下解锁，本次运行有效）；首页卡片新增 在线 / 离线 / 检测中 状态文案，进页面并发探测；换用新发布证书 `release-2026.jks`（RSA 4096 / SHA256withRSA / 30 年），并补出 **v1+v2+v3** 三套签名，minSdk 降到 23。**签名证书已更换，覆盖安装会失败，需先卸载旧版。** |
+| 2.1.0 | 扫描命中后读取页面 `<title>` 作为建议名称；取不到名称时，单个添加会弹框让用户命名，全部添加回落 `IP:端口`。 |
+| 2.0.0 | 架构从「单服务器容器」改为「局域网多系统门户」：新增连接列表首页、添加/编辑连接、局域网端口扫描与批量添加；删除原配置页入口；设置页「服务器地址」改为「当前系统」；签名补齐 v3。 |
+| 1.0.0 | 首版：WebView 容器、JSBridge、Camera2 扫码、上传下载、错误兜底、设置页。 |

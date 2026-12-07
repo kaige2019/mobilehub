@@ -1,0 +1,135 @@
+package com.lowcode.mobilehub.util;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.text.TextUtils;
+
+import com.lowcode.mobilehub.App;
+
+/**
+ * 轻量配置中心。所有可持久化的运行参数集中在这里，避免散落在各 Activity。
+ */
+public final class Prefs {
+
+    private static SharedPreferences sp;
+
+    public static final String KEY_SERVER = "server_url";
+    public static final String KEY_TOKEN = "access_token";
+    public static final String KEY_LAST_USER = "last_user";
+    public static final String KEY_LAST_PATH = "last_path";
+    public static final String KEY_LOCK_ENABLED = "lock_enabled";
+    public static final String KEY_ALLOW_HTTP = "allow_http";
+    public static final String KEY_USER_AGENT_SUFFIX = "ua_suffix";
+    public static final String KEY_FIRST_RUN = "first_run_done";
+    public static final String KEY_TITLE = "app_title";
+    public static final String KEY_UPDATE_CHECKED_AT = "update_checked_at";
+    public static final String KEY_SCAN_VISIBLE = "scan_entry_visible";
+
+    private Prefs() {
+    }
+
+    public static void init(Context ctx) {
+        sp = ctx.getSharedPreferences(App.PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    private static SharedPreferences s() {
+        if (sp == null) {
+            sp = App.ctx().getSharedPreferences(App.PREFS_NAME, Context.MODE_PRIVATE);
+        }
+        return sp;
+    }
+
+    public static String getServer() {
+        return s().getString(KEY_SERVER, "");
+    }
+
+    public static void setServer(String url) {
+        s().edit().putString(KEY_SERVER, url).apply();
+    }
+
+    public static boolean hasServer() {
+        return !TextUtils.isEmpty(getServer());
+    }
+
+    public static String getToken() {
+        return s().getString(KEY_TOKEN, "");
+    }
+
+    public static void setToken(String token) {
+        s().edit().putString(KEY_TOKEN, token == null ? "" : token).apply();
+    }
+
+    public static String getLastUser() {
+        return s().getString(KEY_LAST_USER, "");
+    }
+
+    public static void setLastUser(String user) {
+        s().edit().putString(KEY_LAST_USER, user == null ? "" : user).apply();
+    }
+
+    public static String getLastPath() {
+        return s().getString(KEY_LAST_PATH, "");
+    }
+
+    public static void setLastPath(String path) {
+        s().edit().putString(KEY_LAST_PATH, path == null ? "" : path).apply();
+    }
+
+    public static boolean isLockEnabled() {
+        return s().getBoolean(KEY_LOCK_ENABLED, false);
+    }
+
+    public static void setLockEnabled(boolean enabled) {
+        s().edit().putBoolean(KEY_LOCK_ENABLED, enabled).apply();
+    }
+
+    public static boolean isAllowHttp() {
+        return s().getBoolean(KEY_ALLOW_HTTP, true);
+    }
+
+    public static void setAllowHttp(boolean allow) {
+        s().edit().putBoolean(KEY_ALLOW_HTTP, allow).apply();
+    }
+
+    public static boolean isFirstRunDone() {
+        return s().getBoolean(KEY_FIRST_RUN, false);
+    }
+
+    public static void setFirstRunDone(boolean done) {
+        s().edit().putBoolean(KEY_FIRST_RUN, done).apply();
+    }
+
+    public static String getTitle() {
+        return s().getString(KEY_TITLE, "");
+    }
+
+    public static void setTitle(String title) {
+        s().edit().putString(KEY_TITLE, title == null ? "" : title).apply();
+    }
+
+    /** 局域网扫描入口是否显示。默认隐藏，首页标题连点 6 下才切换。 */
+    public static boolean isScanEntryVisible() {
+        return s().getBoolean(KEY_SCAN_VISIBLE, false);
+    }
+
+    public static void setScanEntryVisible(boolean visible) {
+        s().edit().putBoolean(KEY_SCAN_VISIBLE, visible).apply();
+    }
+
+    /** 上一次检查更新的时间戳（毫秒）。 */
+    public static long getUpdateCheckedAt() {
+        return s().getLong(KEY_UPDATE_CHECKED_AT, 0L);
+    }
+
+    public static void setUpdateCheckedAt(long at) {
+        s().edit().putLong(KEY_UPDATE_CHECKED_AT, at).apply();
+    }
+
+    /** 清理会话相关的数据，用于“退出登录 / 切换服务器”。 */
+    public static void clearSession() {
+        s().edit()
+                .remove(KEY_TOKEN)
+                .remove(KEY_LAST_PATH)
+                .apply();
+    }
+}
