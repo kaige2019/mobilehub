@@ -39,7 +39,8 @@ public final class ConnectionStore {
             }
         } catch (Exception ignored) {
         }
-        Collections.sort(list, (a, b) -> Long.compare(b.lastUsedAt, a.lastUsedAt));
+        // 保持存储顺序（= 添加顺序）：打开某个系统不再把它提到最前面，
+        // 这样首页与「按列表顺序轮播」的顺序都是稳定的。
         return list;
     }
 

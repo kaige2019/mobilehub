@@ -255,13 +255,32 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
 
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
-                // 内网自签证书很常见，给出显式风险确认，而不是静默放行
+                // 已经退出 / 正在销毁时立刻取消，避免 WebView 一直挂着等 handler
+                if (isFinishing() || isDestroyed()) {
+                    handler.cancel();
+                    return;
+                }
+                // 内网自签证书很常见，给出显式风险确认，而不是静默放行。
+                // handler 只能被调用一次：三个出口都做了标记，且允许返回键取消，避免对话框卡死。
+                final boolean[] handled = {false};
+                final Runnable doCancel = () -> {
+                    if (!handled[0]) {
+                        handled[0] = true;
+                        handler.cancel();
+                    }
+                };
                 new AlertDialog.Builder(MainActivity.this)
                         .setTitle("证书校验未通过")
                         .setMessage("该服务器的 HTTPS 证书无法验证（可能是自签名证书）。\n\n继续访问会降低连接安全性，仅在你信任该服务器时继续。")
-                        .setPositiveButton("继续访问", (d, w) -> handler.proceed())
-                        .setNegativeButton("取消", (d, w) -> handler.cancel())
-                        .setCancelable(false)
+                        .setPositiveButton("继续访问", (d, w) -> {
+                            if (!handled[0]) {
+                                handled[0] = true;
+                                handler.proceed();
+                            }
+                        })
+                        .setNegativeButton("取消", (d, w) -> doCancel.run())
+                        .setOnCancelListener(d -> doCancel.run())
+                        .setCancelable(true)
                         .show();
             }
         });

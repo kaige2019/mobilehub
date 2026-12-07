@@ -8,6 +8,7 @@ import java.security.cert.X509Certificate;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
@@ -38,10 +39,29 @@ public final class ConnectionProber {
     }
 
     public static void probeAll(final List<Connection> list, final Listener listener) {
+        probeAll(list, listener, null);
+    }
+
+    /**
+     * @param onDone 全部探测结束回调（可能为空）；调用方可以借它把状态一次性落盘，
+     *               而不是每来一个结果就写一次配置。
+     */
+    public static void probeAll(final List<Connection> list, final Listener listener, final Runnable onDone) {
+        if (list == null || list.isEmpty()) {
+            if (onDone != null) onDone.run();
+            return;
+        }
+        final AtomicInteger remain = new AtomicInteger(list.size());
         for (final Connection c : list) {
             pool().execute(() -> {
-                boolean ok = probe(c.url);
+                boolean ok;
+                try {
+                    ok = probe(c.url);
+                } catch (Exception e) {
+                    ok = false;
+                }
                 listener.onResult(c.id, ok);
+                if (remain.decrementAndGet() == 0 && onDone != null) onDone.run();
             });
         }
     }

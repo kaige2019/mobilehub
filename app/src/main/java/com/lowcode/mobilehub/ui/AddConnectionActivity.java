@@ -138,7 +138,7 @@ public class AddConnectionActivity extends AppCompatActivity {
         }
     }
 
-    /** 轻量连通性探测：只发一个 HEAD，2 秒超时，用于即时反馈。 */
+    /** 轻量连通性探测：GET 首页只取响应码，2 秒超时，用于即时反馈。 */
     private void probe(final String url) {
         final int token = ++probeToken;
         tvProbe.setVisibility(View.VISIBLE);
@@ -150,11 +150,19 @@ public class AddConnectionActivity extends AppCompatActivity {
             HttpURLConnection conn = null;
             try {
                 conn = (HttpURLConnection) new URL(url).openConnection();
-                conn.setRequestMethod("HEAD");
+                // 内网 HTTPS 多为自签证书，探测放宽校验（与首页状态探测保持一致），
+                // 否则「能打开」的地址会被误报为连不上。
+                if (conn instanceof javax.net.ssl.HttpsURLConnection) {
+                    javax.net.ssl.HttpsURLConnection h = (javax.net.ssl.HttpsURLConnection) conn;
+                    h.setSSLSocketFactory(trustAllContext().getSocketFactory());
+                    h.setHostnameVerifier((hostname, session) -> true);
+                }
+                conn.setRequestMethod("GET");
                 conn.setConnectTimeout(2000);
                 conn.setReadTimeout(2000);
                 conn.setInstanceFollowRedirects(false);
                 conn.setRequestProperty("User-Agent", "MobileHub-Probe");
+                conn.setRequestProperty("Range", "bytes=0-0");
                 int code = conn.getResponseCode();
                 ok = code > 0;
             } catch (Exception ignored) {
@@ -168,5 +176,25 @@ public class AddConnectionActivity extends AppCompatActivity {
                 tvProbe.setText(getString(result ? R.string.add_probe_ok : R.string.add_probe_fail));
             });
         }, "conn-probe").start();
+    }
+
+    /** 信任任意证书，仅用于「能不能连上」的探测，不参与任何业务数据请求。 */
+    private static javax.net.ssl.SSLContext trustAllContext() throws Exception {
+        javax.net.ssl.SSLContext ctx = javax.net.ssl.SSLContext.getInstance("TLS");
+        ctx.init(null, new javax.net.ssl.TrustManager[]{new javax.net.ssl.X509TrustManager() {
+            @Override
+            public void checkClientTrusted(java.security.cert.X509Certificate[] chain, String authType) {
+            }
+
+            @Override
+            public void checkServerTrusted(java.security.cert.X509Certificate[] chain, String authType) {
+            }
+
+            @Override
+            public java.security.cert.X509Certificate[] getAcceptedIssuers() {
+                return new java.security.cert.X509Certificate[0];
+            }
+        }}, new java.security.SecureRandom());
+        return ctx;
     }
 }

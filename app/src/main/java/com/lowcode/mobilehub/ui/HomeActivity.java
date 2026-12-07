@@ -25,8 +25,10 @@ import com.lowcode.mobilehub.util.FeatureGate;
 import com.lowcode.mobilehub.util.Prefs;
 import com.lowcode.mobilehub.util.UiUtil;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -54,6 +56,8 @@ public class HomeActivity extends AppCompatActivity {
 
     /** 正在探测的连接 id，用于显示「检测中」。 */
     private final Set<String> probing = new HashSet<>();
+    /** 本轮探测结果（内存），全部探完再一次性落盘，避免每来一个结果就重写整份配置。 */
+    private final Map<String, Boolean> lastProbe = new HashMap<>();
 
     private int tapCount;
     private long lastTapAt;
@@ -239,15 +243,19 @@ public class HomeActivity extends AppCompatActivity {
         tvName.setText(TextUtils.isEmpty(c.name) ? c.host() : c.name);
         tvUrl.setText(c.url);
 
+        Boolean online = lastProbe.get(c.id);
+        int status = c.status;
+        if (online != null) status = online ? 1 : 2;
+
         if (probing.contains(c.id)) {
             dot.setBackgroundResource(R.drawable.bg_dot_unknown);
             tvStatus.setText("检测中");
             tvStatus.setTextColor(getColor(R.color.ink_tertiary));
-        } else if (c.status == 1) {
+        } else if (status == 1) {
             dot.setBackgroundResource(R.drawable.bg_dot_online);
             tvStatus.setText("在线");
             tvStatus.setTextColor(getColor(R.color.success));
-        } else if (c.status == 2) {
+        } else if (status == 2) {
             dot.setBackgroundResource(R.drawable.bg_dot_offline);
             tvStatus.setText("离线");
             tvStatus.setTextColor(getColor(R.color.ink_tertiary));
@@ -267,10 +275,11 @@ public class HomeActivity extends AppCompatActivity {
 
     /** 进页面时并发探测一遍，状态点由灰变绿/灰。 */
     private void probeAll() {
-        List<Connection> items = ConnectionStore.all();
+        final List<Connection> items = ConnectionStore.all();
         if (items.isEmpty()) return;
 
         probing.clear();
+        lastProbe.clear();
         for (Connection c : items) {
             probing.add(c.id);
         }
@@ -278,13 +287,18 @@ public class HomeActivity extends AppCompatActivity {
 
         ConnectionProber.probeAll(items, (id, online) -> runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
+            lastProbe.put(id, online);
             probing.remove(id);
-            Connection c = ConnectionStore.get(id);
-            if (c != null) {
-                c.status = online ? 1 : 2;
-                ConnectionStore.upsert(c);
-            }
             render();
+        }), () -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            // 全部探测结束，只写一次配置
+            List<Connection> latest = ConnectionStore.all();
+            for (Connection c : latest) {
+                Boolean online = lastProbe.get(c.id);
+                if (online != null) c.status = online ? 1 : 2;
+            }
+            ConnectionStore.saveAll(latest);
         }));
     }
 

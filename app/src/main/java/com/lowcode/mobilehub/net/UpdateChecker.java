@@ -37,6 +37,23 @@ public final class UpdateChecker {
 
     private static final String RAW = "https://raw.githubusercontent.com/%s/%s/main/apk/";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    /** 下载是否被用户取消；取消后不再弹安装器。 */
+    private static volatile boolean downloadCancelled = false;
+
+    /**
+     * 版本清单与安装包的可达地址，按顺序依次尝试：
+     * 1) GitHub raw（官方，但国内常被墙/超时）
+     * 2) jsDelivr（GitHub 镜像 CDN，国内一般可达）
+     */
+    private static String[] sources() {
+        String o = BuildConfig.UPDATE_OWNER;
+        String r = BuildConfig.UPDATE_REPO;
+        return new String[]{
+                String.format(RAW, o, r),
+                "https://cdn.jsdelivr.net/gh/" + o + "/" + r + "@main/apk/",
+                "https://fastly.jsdelivr.net/gh/" + o + "/" + r + "@main/apk/"
+        };
+    }
 
     public static class Info {
         public int versionCode;
@@ -58,26 +75,31 @@ public final class UpdateChecker {
 
     public static void check(final CheckCallback cb) {
         new Thread(() -> {
-            try {
-                String base = String.format(RAW, BuildConfig.UPDATE_OWNER, BuildConfig.UPDATE_REPO);
-                String json = httpGetText(base + "latest.json", 5000);
-                JSONObject o = new JSONObject(json);
-                int vc = o.optInt("versionCode", 0);
-                if (vc <= BuildConfig.VERSION_CODE) {
-                    cb.onResult(null, null);
+            String lastErr = null;
+            String[] bases = sources();
+            for (String base : bases) {
+                try {
+                    String json = httpGetText(base + "latest.json", 5000);
+                    JSONObject o = new JSONObject(json);
+                    int vc = o.optInt("versionCode", 0);
+                    if (vc <= BuildConfig.VERSION_CODE) {
+                        cb.onResult(null, null);
+                        return;
+                    }
+                    Info info = new Info();
+                    info.versionCode = vc;
+                    info.versionName = o.optString("versionName", "");
+                    info.apk = o.optString("apk", "");
+                    info.notes = o.optString("notes", "");
+                    info.size = o.optLong("size", 0);
+                    info.url = base + info.apk;
+                    cb.onResult(info, null);
                     return;
+                } catch (Exception e) {
+                    lastErr = e.getClass().getSimpleName();
                 }
-                Info info = new Info();
-                info.versionCode = vc;
-                info.versionName = o.optString("versionName", "");
-                info.apk = o.optString("apk", "");
-                info.notes = o.optString("notes", "");
-                info.size = o.optLong("size", 0);
-                info.url = base + info.apk;
-                cb.onResult(info, null);
-            } catch (Exception e) {
-                cb.onResult(null, e.getClass().getSimpleName());
             }
+            cb.onResult(null, lastErr == null ? "FAIL" : lastErr);
         }, "update-check").start();
     }
 
@@ -169,25 +191,23 @@ public final class UpdateChecker {
                 .setTitle("正在下载更新")
                 .setView(box)
                 .setCancelable(false)
-                .setNegativeButton("取消", (d, w) -> {
-                })
+                .setNegativeButton("取消", (d, w) -> downloadCancelled = true)
                 .create();
         dialog.show();
+
+        downloadCancelled = false;
 
         new Thread(() -> {
             File out = null;
             try {
-                out = new File(act.getExternalFilesDir("update"), "mobilehub-" + info.versionCode + ".apk");
+                File dir = act.getExternalFilesDir("update");
+                if (dir == null) throw new IllegalStateException("存储不可用");
+                if (!dir.exists()) dir.mkdirs();
+
+                out = new File(dir, "mobilehub-" + info.versionCode + ".apk");
                 if (out.exists()) out.delete();
-                if (out.getParentFile() != null) out.getParentFile().mkdirs();
 
-                HttpURLConnection conn = (HttpURLConnection) new URL(info.url).openConnection();
-                conn.setConnectTimeout(8000);
-                conn.setReadTimeout(15000);
-                conn.setRequestProperty("User-Agent", "MobileHub/" + BuildConfig.VERSION_NAME);
-                int code = conn.getResponseCode();
-                if (code != 200) throw new IllegalStateException("HTTP " + code);
-
+                HttpURLConnection conn = openApk(info);
                 long total = info.size > 0 ? info.size : conn.getContentLength();
                 try (InputStream in = conn.getInputStream();
                      FileOutputStream fos = new FileOutputStream(out)) {
@@ -196,6 +216,7 @@ public final class UpdateChecker {
                     int n;
                     int lastPct = -1;
                     while ((n = in.read(buf)) > 0) {
+                        if (downloadCancelled) break;
                         fos.write(buf, 0, n);
                         done += n;
                         if (total > 0) {
@@ -212,22 +233,54 @@ public final class UpdateChecker {
                 }
                 conn.disconnect();
 
+                if (downloadCancelled) {
+                    if (out.exists()) out.delete();
+                    return;
+                }
+                // 校验完整长度：避免半截包被拉去安装
+                if (info.size > 0 && out.length() != info.size) {
+                    throw new IllegalStateException("文件大小不符");
+                }
+
                 final File f = out;
                 MAIN.post(() -> {
-                    dialog.dismiss();
+                    if (dialog.isShowing()) dialog.dismiss();
                     install(act, f);
                 });
             } catch (Exception e) {
                 if (out != null && out.exists()) out.delete();
                 final String em = e.getClass().getSimpleName();
                 MAIN.post(() -> {
-                    dialog.dismiss();
-                    if (!act.isFinishing()) {
+                    if (dialog.isShowing()) dialog.dismiss();
+                    if (!act.isFinishing() && !downloadCancelled) {
                         Toast.makeText(act, "下载失败：" + em, Toast.LENGTH_SHORT).show();
                     }
                 });
             }
         }, "update-download").start();
+    }
+
+    /** 依次尝试各个下载源，返回第一个可用的连接（HTTP 200）。 */
+    private static HttpURLConnection openApk(Info info) throws Exception {
+        Exception last = null;
+        for (String base : sources()) {
+            if (downloadCancelled) throw new IllegalStateException("已取消");
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(base + info.apk).openConnection();
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(15000);
+                c.setRequestProperty("User-Agent", "MobileHub/" + BuildConfig.VERSION_NAME);
+                int code = c.getResponseCode();
+                if (code == 200) return c;
+                c.disconnect();
+                last = new IllegalStateException("HTTP " + code);
+            } catch (Exception e) {
+                if (c != null) c.disconnect();
+                last = e;
+            }
+        }
+        throw (last != null ? last : new IllegalStateException("没有可用的下载源"));
     }
 
     // ---------------- 安装 ----------------
