@@ -42,7 +42,7 @@ import javax.net.ssl.X509TrustManager;
 public final class LanScanner {
 
     public static final int[] DEFAULT_PORTS = {80, 8080, 8000, 5000, 443, 8888, 8899, 8090};
-    private static final int CONNECT_TIMEOUT_MS = 300;
+    private static final int CONNECT_TIMEOUT_MS = 600;
     private static final int THREADS = 128;
 
     /** 扫描代次：每次启动新扫描 +1，旧扫描残留的线程发现代次变了就立刻丢弃结果。 */
@@ -280,8 +280,60 @@ public final class LanScanner {
         }
     }
 
-    private static final Pattern TITLE = Pattern.compile("<title[^>]*>(.*?)</title>",
-            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    // ---------------- 单点诊断（「扫不到」时定位问题） ----------------
+
+    public static final int PROBE_OK = 0;
+    public static final int PROBE_REFUSED = 1;
+    public static final int PROBE_TIMEOUT = 2;
+    public static final int PROBE_UNREACH = 3;
+    public static final int PROBE_ERROR = 4;
+
+    /** 单独测一个 IP:端口，返回 PROBE_* 状态，用来区分「扫不到」到底是哪一环出了问题。 */
+    public static int probeStatus(String ip, int port, int timeoutMs) {
+        Socket socket = new Socket();
+        try {
+            socket.connect(new InetSocketAddress(ip, port), timeoutMs);
+            return PROBE_OK;
+        } catch (java.net.SocketTimeoutException e) {
+            return PROBE_TIMEOUT;
+        } catch (java.net.ConnectException e) {
+            String msg = e.getMessage() == null ? "" : e.getMessage().toLowerCase(java.util.Locale.ROOT);
+            return msg.contains("refused") ? PROBE_REFUSED : PROBE_UNREACH;
+        } catch (Exception e) {
+            return PROBE_ERROR;
+        } finally {
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    /** 取一次 HTTP 状态码，-1 表示没拿到（不是 Web 服务 / 协议不对 / 超时）。 */
+    public static int httpStatus(String ip, int port, int timeoutMs) {
+        HttpURLConnection conn = null;
+        try {
+            boolean https = (port == 443);
+            String u = (https ? "https" : "http") + "://" + ip + ":" + port + "/";
+            conn = (HttpURLConnection) new URL(u).openConnection();
+            if (conn instanceof HttpsURLConnection) {
+                HttpsURLConnection h = (HttpsURLConnection) conn;
+                h.setSSLSocketFactory(trustAllContext().getSocketFactory());
+                h.setHostnameVerifier((hostname, session) -> true);
+            }
+            conn.setConnectTimeout(timeoutMs);
+            conn.setReadTimeout(timeoutMs);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", "MobileHub-Probe");
+            return conn.getResponseCode();
+        } catch (Exception e) {
+            return -1;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static final Pattern TITLE = Pattern.compile("<title[^>]*>(.*?)</title>",            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 
     /**
      * 只为了「认个名字」：GET 首页，最多读 64KB，从 <title> 里取名称。

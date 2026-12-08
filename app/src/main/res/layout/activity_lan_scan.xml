@@ -128,6 +128,17 @@
             android:progress="0"
             android:progressTint="@color/brand"
             android:progressBackgroundTint="@color/line" />
+
+        <TextView
+            android:id="@+id/btn_selfcheck"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="end"
+            android:paddingVertical="6dp"
+            android:text="@string/scan_lan_selfcheck_entry"
+            android:textColor="@color/brand"
+            android:textSize="12.5sp" />
     </LinearLayout>
 
     <ScrollView

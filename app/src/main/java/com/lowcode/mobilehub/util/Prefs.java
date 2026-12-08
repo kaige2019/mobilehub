@@ -42,6 +42,8 @@ public final class Prefs {
     public static final String KEY_SCAN_SUBNETS_OFF = "scan_subnets_off";
     /** 要探测的端口列表（逗号分隔）。 */
     public static final String KEY_SCAN_PORTS = "scan_ports";
+    /** 上次自检填的 IP:端口，方便重复测试。 */
+    public static final String KEY_SELFCHECK_LAST = "selfcheck_last";
 
     /** 出厂默认网段：用户指定的几条，加本机网段由扫描页自动补。 */
     public static final String DEFAULT_SCAN_SUBNETS =
@@ -278,6 +280,14 @@ public final class Prefs {
             }
         }
         s().edit().putString(KEY_SCAN_PORTS, sb.toString()).apply();
+    }
+
+    public static String getSelfCheckLast() {
+        return s().getString(KEY_SELFCHECK_LAST, "");
+    }
+
+    public static void setSelfCheckLast(String value) {
+        s().edit().putString(KEY_SELFCHECK_LAST, value == null ? "" : value).apply();
     }
 
     /** 清理会话相关的数据，用于“退出登录 / 切换服务器”。 */    public static void clearSession() {

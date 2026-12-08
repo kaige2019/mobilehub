@@ -130,6 +130,12 @@
     <string name="scan_lan_port_added">已加入扫描端口 %1$d，重新扫描后生效</string>
     <string name="scan_lan_port_removed">已移除端口 %1$d，重新扫描后生效</string>
     <string name="scan_lan_port_need_one">至少要保留一个扫描端口</string>
+    <!-- 单点自检 -->
+    <string name="scan_lan_selfcheck_entry">扫不到目标？点这里自检</string>
+    <string name="scan_lan_selfcheck_title">网络自检</string>
+    <string name="scan_lan_selfcheck_tip">填 IP:端口（例如 192.168.1.221:8899），会告诉你本机能不能连到它</string>
+    <string name="scan_lan_selfcheck_bad">格式不对，请填 IP:端口，例如 192.168.1.221:8899</string>
+    <string name="scan_lan_selfcheck_no_wifi">本机没有可用 IP，先连上局域网 WiFi/网线再自检</string>
 
     <!-- 连接菜单 -->
     <string name="conn_menu_edit">编辑</string>

@@ -74,6 +74,7 @@ public class LanScanActivity extends AppCompatActivity {
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         findViewById(R.id.btn_rescan).setOnClickListener(v -> startScan());
+        findViewById(R.id.btn_selfcheck).setOnClickListener(v -> selfCheck());
         btnAddAll.setOnClickListener(v -> addAll());
 
         loadNets();
@@ -325,6 +326,143 @@ public class LanScanActivity extends AppCompatActivity {
                     UiUtil.toast(this, getString(R.string.scan_lan_port_added, port));
                 })
                 .show();
+    }
+
+    // ---------------- 单点自检 ----------------
+
+    /** 「扫不到某个系统」时用它定位：本机能否连通、端口在不在扫描范围、网段有没有勾选。 */
+    private void selfCheck() {
+        final EditText et = new EditText(this);
+        et.setSingleLine(true);
+        et.setHint("192.168.1.221:8899");
+        et.setText(Prefs.getSelfCheckLast());
+        et.setSelection(et.getText().length());
+        et.setTextColor(getColor(R.color.ink));
+
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        int pad = UiUtil.dp(this, 20);
+        box.setPadding(pad, UiUtil.dp(this, 8), pad, 0);
+        box.addView(et, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.scan_lan_selfcheck_title)
+                .setMessage(R.string.scan_lan_selfcheck_tip)
+                .setView(box)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("开始检测", (d, w) -> runSelfCheck(et.getText().toString()))
+                .show();
+    }
+
+    private void runSelfCheck(String raw) {
+        String localIp = LanScanner.localIpv4(this);
+        if (TextUtils.isEmpty(localIp)) {
+            UiUtil.toast(this, getString(R.string.scan_lan_selfcheck_no_wifi));
+            return;
+        }
+
+        String s = raw.trim();
+        s = s.replace("https://", "").replace("http://", "");
+        int slash = s.indexOf('/');
+        if (slash > 0) s = s.substring(0, slash);
+
+        String ip = s;
+        int port = 80;
+        int idx = s.lastIndexOf(':');
+        if (idx > 0) {
+            ip = s.substring(0, idx).trim();
+            try {
+                port = Integer.parseInt(s.substring(idx + 1).trim());
+            } catch (Exception e) {
+                port = -1;
+            }
+        }
+        if (TextUtils.isEmpty(ip) || port < 1 || port > 65535) {
+            UiUtil.toast(this, getString(R.string.scan_lan_selfcheck_bad));
+            return;
+        }
+        Prefs.setSelfCheckLast(ip + ":" + port);
+
+        final String targetIp = ip;
+        final int targetPort = port;
+        final List<String> selected = selectedPrefixes();
+        final String targetPrefix = LanScanner.subnetOf(targetIp);
+
+        new Thread(() -> {
+            int st = LanScanner.probeStatus(targetIp, targetPort, 6000);
+            int code = st == LanScanner.PROBE_OK
+                    ? LanScanner.httpStatus(targetIp, targetPort, 6000) : -1;
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                showSelfCheckResult(localIp, targetIp, targetPort, targetPrefix, selected, st, code);
+            });
+        }, "self-check").start();
+    }
+
+    private void showSelfCheckResult(String localIp, String ip, int port, String prefix,
+                                     List<String> selected, int tcpState, int httpCode) {
+        StringBuilder sb = new StringBuilder();
+        String localSubnet = LanScanner.subnetOf(localIp);
+        sb.append("本机：").append(localIp)
+                .append(localSubnet == null ? "" : "（网段 " + LanScanner.prettySubnet(localSubnet) + "）")
+                .append("\n目标：").append(ip).append(":").append(port)
+                .append(prefix == null ? "" : "（网段 " + LanScanner.prettySubnet(prefix) + "）")
+                .append("\n\n");
+
+        switch (tcpState) {
+            case LanScanner.PROBE_OK:
+                sb.append("端口：可连接 ✔\n");
+                sb.append("网页：").append(httpCode > 0
+                        ? "HTTP " + httpCode + " ✔"
+                        : "没拿到状态码（可能不是 Web 服务，或需换 https）");
+                break;
+            case LanScanner.PROBE_REFUSED:
+                sb.append("端口：被拒绝 ✘\n服务没在该端口监听，或主机防火墙直接拒绝。");
+                break;
+            case LanScanner.PROBE_TIMEOUT:
+                sb.append("端口：连接超时 ✘\n本机到该主机不通（Wi-Fi 客户端隔离、VLAN 不同段、或防火墙丢包）。");
+                break;
+            case LanScanner.PROBE_UNREACH:
+                sb.append("端口：网络不可达 ✘\n本机所在网络到不了这个网段。");
+                break;
+            default:
+                sb.append("端口：探测异常 ✘");
+                break;
+        }
+
+        // 三条「为什么扫不到」的常见原因，逐条判定
+        StringBuilder tips = new StringBuilder();
+        if (prefix != null && !selected.contains(prefix)) {
+            tips.append("\n\n⚠ 网段未勾选：上方网段条里 ").append(LanScanner.prettySubnet(prefix))
+                    .append(" 是灰色，扫描根本不会扫它。点一下变蓝后重新扫描。");
+        }
+        if (!Prefs.getScanPorts().contains(port)) {
+            tips.append("\n\n⚠ 端口不在扫描范围：当前扫描端口是 ")
+                    .append(joinPorts(Prefs.getScanPorts()))
+                    .append("，点上方「＋ 端口」把 ").append(port).append(" 加上再扫描。");
+        } else if (tcpState == LanScanner.PROBE_OK) {
+            tips.append("\n\n网络与端口都没问题。若上次仍未扫到，多半是当时用的旧版本（端口列表里没有 ")
+                    .append(port).append("），确认当前版本 ≥ 2.5.6 后重新扫描即可。");
+        }
+        if (tcpState != LanScanner.PROBE_OK) {
+            tips.append("\n\n网络层面就不通，扫描当然扫不到；先解决本机到该主机的连通性（换同一网段、放开防火墙/隔离）。");
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.scan_lan_selfcheck_title)
+                .setMessage(sb.toString() + tips.toString())
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+    }
+
+    private String joinPorts(List<Integer> ports) {
+        StringBuilder sb = new StringBuilder();
+        for (Integer p : ports) {
+            if (sb.length() > 0) sb.append(" / ");
+            sb.append(p);
+        }
+        return sb.toString();
     }
 
     // ---------------- 扫描 ----------------
