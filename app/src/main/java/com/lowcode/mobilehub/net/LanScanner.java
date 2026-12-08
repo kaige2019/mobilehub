@@ -41,7 +41,7 @@ import javax.net.ssl.X509TrustManager;
  */
 public final class LanScanner {
 
-    public static final int[] DEFAULT_PORTS = {80, 8080, 8000, 5000, 443, 8888};
+    public static final int[] DEFAULT_PORTS = {80, 8080, 8000, 5000, 443, 8888, 8899, 8090};
     private static final int CONNECT_TIMEOUT_MS = 300;
     private static final int THREADS = 128;
 
@@ -185,10 +185,22 @@ public final class LanScanner {
     }
 
     /**
-     * 多网段扫描：对每个网段的前三段做 254 个地址 × 常见 Web 端口并发探测。
+     * 多网段扫描：对每个网段的前三段做 254 个地址 × 指定端口并发探测。
      * 跨网段能不能扫到取决于本机到该网段是否有路由（同一三层网关放行）。
      */
     public static void scan(final Context ctx, final List<String> prefixes, final Listener listener) {
+        scan(ctx, prefixes, DEFAULT_PORTS, listener);
+    }
+
+    /**
+     * 多网段 + 自定义端口扫描。
+     *
+     * @param ports 要探测的端口；为空时退回 {@link #DEFAULT_PORTS}。
+     *              只探测这里列出的端口——不在列表里的端口是扫不到的，
+     *              所以像 8899 这种非标端口必须由调用方传进来。
+     */
+    public static void scan(final Context ctx, final List<String> prefixes,
+                            final int[] ports, final Listener listener) {
         // 新扫描开始即作废上一轮：代次加一，旧线程不再产生任何回调
         final int gen = generation.incrementAndGet();
         ExecutorService old = pool;
@@ -208,8 +220,8 @@ public final class LanScanner {
         }
 
         final List<Found> results = Collections.synchronizedList(new ArrayList<>());
-        final int[] ports = DEFAULT_PORTS;
-        final int total = subnets.size() * 254 * ports.length;
+        final int[] scanPorts = (ports == null || ports.length == 0) ? DEFAULT_PORTS : ports;
+        final int total = subnets.size() * 254 * scanPorts.length;
         final AtomicInteger done = new AtomicInteger(0);
         final AtomicInteger progressTick = new AtomicInteger(0);
 
@@ -218,7 +230,7 @@ public final class LanScanner {
         for (final String subnet : subnets) {
             for (int host = 1; host <= 254; host++) {
                 final String ip = subnet + "." + host;
-                for (final int port : ports) {
+                for (final int port : scanPorts) {
                     me.execute(() -> {
                         if (generation.get() != gen) return;
                         boolean ok = probe(ip, port);
@@ -276,9 +288,17 @@ public final class LanScanner {
      * 内网 HTTPS 自签证书很常见，这里对探测请求放宽校验——仅用于读取标题，不参与任何业务访问。
      */
     private static String fetchTitle(String ip, int port) {
+        // 443 一定是 https；其余端口先按 http 试，取不到标题再试 https，
+        // 因为内网也常见「非标端口跑 https」的部署方式。
+        boolean httpsFirst = (port == 443);
+        String t = fetchTitle(ip, port, httpsFirst);
+        if (t.isEmpty() && !httpsFirst) t = fetchTitle(ip, port, true);
+        return t;
+    }
+
+    private static String fetchTitle(String ip, int port, boolean https) {
         HttpURLConnection conn = null;
         try {
-            boolean https = (port == 443);
             String u = (https ? "https" : "http") + "://" + ip + ":" + port + "/";
             conn = (HttpURLConnection) new URL(u).openConnection();
             if (conn instanceof HttpsURLConnection) {

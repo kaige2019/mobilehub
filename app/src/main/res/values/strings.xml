@@ -118,7 +118,18 @@
     <string name="scan_lan_subnet_remove_msg">确定从扫描列表移除 %1$s？不影响已添加的连接。</string>
     <string name="scan_lan_subnet_removed">已移除 %1$s</string>
     <string name="scan_lan_none_selected">请至少选择一个网段再扫描</string>
-    <string name="scan_lan_scanning_multi">正在扫描 %1$d 个网段 · %2$d/%3$d</string>
+    <string name="scan_lan_scanning_multi">正在扫描 %1$d 个网段 · %2$d 个端口 · %3$d/%4$d</string>
+    <!-- 扫描端口 -->
+    <string name="scan_lan_ports_label">端口</string>
+    <string name="scan_lan_ports_tip">只扫下列端口；系统用非标端口时，点「＋ 端口」补上再重新扫描。</string>
+    <string name="scan_lan_port_add">＋ 端口</string>
+    <string name="scan_lan_port_add_title">添加扫描端口</string>
+    <string name="scan_lan_port_add_tip">填 1-65535 的端口号，例如 8899</string>
+    <string name="scan_lan_port_bad">端口号不对，请填 1-65535 之间的数字</string>
+    <string name="scan_lan_port_exists">这个端口已经在扫描列表里了</string>
+    <string name="scan_lan_port_added">已加入扫描端口 %1$d，重新扫描后生效</string>
+    <string name="scan_lan_port_removed">已移除端口 %1$d，重新扫描后生效</string>
+    <string name="scan_lan_port_need_one">至少要保留一个扫描端口</string>
 
     <!-- 连接菜单 -->
     <string name="conn_menu_edit">编辑</string>
@@ -141,3 +152,4 @@
     <string name="settings_show_carousel_desc">打开后首页出现「轮播」按钮，需至少 2 个系统；仅平板/大屏支持</string>
     <string name="settings_show_carousel_phone">手机屏幕不支持看板轮播，请在平板或触摸一体机上使用</string>
 </resources>
+

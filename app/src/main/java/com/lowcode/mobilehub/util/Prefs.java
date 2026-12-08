@@ -40,10 +40,18 @@ public final class Prefs {
     public static final String KEY_SCAN_SUBNETS = "scan_subnets";
     /** 被取消勾选的网段（逗号分隔）。 */
     public static final String KEY_SCAN_SUBNETS_OFF = "scan_subnets_off";
+    /** 要探测的端口列表（逗号分隔）。 */
+    public static final String KEY_SCAN_PORTS = "scan_ports";
 
     /** 出厂默认网段：用户指定的几条，加本机网段由扫描页自动补。 */
     public static final String DEFAULT_SCAN_SUBNETS =
             "192.168.1.0,192.168.50.0,192.168.60.0,172.39.0.0,172.40.0.0";
+
+    /**
+     * 出厂默认端口。内网低代码/ERP 常见 8899、8090 这类非标端口，
+     * 不在列表里的端口是扫不到的，所以这里给出常用的一组，并允许用户自己加。
+     */
+    public static final String DEFAULT_SCAN_PORTS = "80,8080,8000,5000,443,8888,8899,8090";
 
     private Prefs() {
     }
@@ -237,8 +245,42 @@ public final class Prefs {
         s().edit().putString(KEY_SCAN_SUBNETS_OFF, sb.toString()).apply();
     }
 
-    /** 清理会话相关的数据，用于“退出登录 / 切换服务器”。 */
-    public static void clearSession() {
+    // ---------------- 扫描端口 ----------------
+
+    /** 要探测的端口，按用户顺序；解析失败或为空时退回默认端口。 */
+    public static List<Integer> getScanPorts() {
+        List<Integer> out = new ArrayList<>();
+        String raw = s().getString(KEY_SCAN_PORTS, DEFAULT_SCAN_PORTS);
+        for (String part : raw.split(",")) {
+            String t = part.trim();
+            if (t.isEmpty()) continue;
+            try {
+                int p = Integer.parseInt(t);
+                if (p >= 1 && p <= 65535 && !out.contains(p)) out.add(p);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if (out.isEmpty()) {
+            for (String part : DEFAULT_SCAN_PORTS.split(",")) {
+                out.add(Integer.parseInt(part.trim()));
+            }
+        }
+        return out;
+    }
+
+    public static void setScanPorts(List<Integer> ports) {
+        StringBuilder sb = new StringBuilder();
+        if (ports != null) {
+            for (Integer p : ports) {
+                if (p == null || p < 1 || p > 65535) continue;
+                if (sb.length() > 0) sb.append(',');
+                sb.append(p);
+            }
+        }
+        s().edit().putString(KEY_SCAN_PORTS, sb.toString()).apply();
+    }
+
+    /** 清理会话相关的数据，用于“退出登录 / 切换服务器”。 */    public static void clearSession() {
         s().edit()
                 .remove(KEY_TOKEN)
                 .remove(KEY_LAST_PATH)

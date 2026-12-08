@@ -47,6 +47,7 @@ public class LanScanActivity extends AppCompatActivity {
     private View emptyView;
     private MaterialButton btnAddAll;
     private LinearLayout subnetContainer;
+    private LinearLayout portContainer;
 
     private final List<Net> nets = new ArrayList<>();
     private final List<LanScanner.Found> found = new ArrayList<>();
@@ -69,6 +70,7 @@ public class LanScanActivity extends AppCompatActivity {
         emptyView = findViewById(R.id.empty_view);
         btnAddAll = findViewById(R.id.btn_add_all);
         subnetContainer = findViewById(R.id.subnet_container);
+        portContainer = findViewById(R.id.port_container);
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         findViewById(R.id.btn_rescan).setOnClickListener(v -> startScan());
@@ -76,6 +78,7 @@ public class LanScanActivity extends AppCompatActivity {
 
         loadNets();
         renderSubnets();
+        renderPorts();
         startScan();
     }
 
@@ -222,6 +225,108 @@ public class LanScanActivity extends AppCompatActivity {
         return out;
     }
 
+    // ---------------- 端口选择 ----------------
+
+    private void renderPorts() {
+        portContainer.removeAllViews();
+        int gap = UiUtil.dp(this, 8);
+
+        TextView label = new TextView(this);
+        label.setText(R.string.scan_lan_ports_label);
+        label.setTextSize(12.5f);
+        label.setTextColor(getColor(R.color.ink_secondary));
+        label.setPadding(0, UiUtil.dp(this, 7), gap, UiUtil.dp(this, 7));
+        portContainer.addView(label);
+
+        for (final Integer port : Prefs.getScanPorts()) {
+            View chip = buildPortChip(port);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = gap;
+            portContainer.addView(chip, lp);
+        }
+        portContainer.addView(buildAddPortChip(), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private View buildPortChip(final int port) {
+        TextView tv = new TextView(this);
+        tv.setText(String.valueOf(port));
+        tv.setTextSize(12.5f);
+        tv.setTextColor(getColor(R.color.ink_secondary));
+        tv.setPadding(UiUtil.dp(this, 12), UiUtil.dp(this, 7),
+                UiUtil.dp(this, 12), UiUtil.dp(this, 7));
+        tv.setBackgroundResource(R.drawable.bg_subnet_chip);
+        tv.setOnClickListener(v -> {
+            List<Integer> ports = Prefs.getScanPorts();
+            if (ports.size() <= 1) {
+                UiUtil.toast(this, getString(R.string.scan_lan_port_need_one));
+                return;
+            }
+            ports.remove(Integer.valueOf(port));
+            Prefs.setScanPorts(ports);
+            renderPorts();
+            UiUtil.toast(this, getString(R.string.scan_lan_port_removed, port));
+        });
+        return tv;
+    }
+
+    private View buildAddPortChip() {
+        TextView tv = new TextView(this);
+        tv.setText(R.string.scan_lan_port_add);
+        tv.setTextSize(12.5f);
+        tv.setTextColor(getColor(R.color.ink_secondary));
+        tv.setPadding(UiUtil.dp(this, 12), UiUtil.dp(this, 7),
+                UiUtil.dp(this, 12), UiUtil.dp(this, 7));
+        tv.setBackgroundResource(R.drawable.bg_subnet_chip);
+        tv.setOnClickListener(v -> promptAddPort());
+        return tv;
+    }
+
+    private void promptAddPort() {
+        final EditText et = new EditText(this);
+        et.setSingleLine(true);
+        et.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        et.setHint("8899");
+        et.setTextColor(getColor(R.color.ink));
+
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        int pad = UiUtil.dp(this, 20);
+        box.setPadding(pad, UiUtil.dp(this, 8), pad, 0);
+        box.addView(et, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.scan_lan_port_add_title)
+                .setMessage(R.string.scan_lan_port_add_tip)
+                .setView(box)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    int port;
+                    try {
+                        port = Integer.parseInt(et.getText().toString().trim());
+                    } catch (Exception e) {
+                        UiUtil.toast(this, getString(R.string.scan_lan_port_bad));
+                        return;
+                    }
+                    if (port < 1 || port > 65535) {
+                        UiUtil.toast(this, getString(R.string.scan_lan_port_bad));
+                        return;
+                    }
+                    List<Integer> ports = Prefs.getScanPorts();
+                    if (ports.contains(port)) {
+                        UiUtil.toast(this, getString(R.string.scan_lan_port_exists));
+                        return;
+                    }
+                    ports.add(port);
+                    Prefs.setScanPorts(ports);
+                    renderPorts();
+                    UiUtil.toast(this, getString(R.string.scan_lan_port_added, port));
+                })
+                .show();
+    }
+
     // ---------------- 扫描 ----------------
 
     private void startScan() {
@@ -251,18 +356,24 @@ public class LanScanActivity extends AppCompatActivity {
         progress.setProgress(0);
         btnAddAll.setEnabled(false);
 
+        // 端口按用户配置来：不在列表里的端口扫不到（例如 8899 必须显式加进去）
+        final List<Integer> portList = Prefs.getScanPorts();
+        final int[] portArr = new int[portList.size()];
+        for (int i = 0; i < portArr.length; i++) portArr[i] = portList.get(i);
+        final int portCount = portArr.length;
+
         tvStatus.setText(getString(R.string.scan_lan_starting));
 
         final int mySeq = ++scanSeq;
 
-        LanScanner.scan(this, targets, new LanScanner.Listener() {
+        LanScanner.scan(this, targets, portArr, new LanScanner.Listener() {
             @Override
             public void onProgress(final int done, final int total) {
                 runOnUiThread(() -> {
                     if (isFinishing() || mySeq != scanSeq) return;
-                    progress.setProgress((int) (done * 100L / total));
+                    progress.setProgress((int) (done * 100L / Math.max(1, total)));
                     tvStatus.setText(getString(R.string.scan_lan_scanning_multi,
-                            targets.size(), done, total));
+                            targets.size(), portCount, done, total));
                 });
             }
 
