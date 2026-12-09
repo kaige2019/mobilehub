@@ -71,6 +71,7 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
     private TextView tvTitle;
     private TextView tvErrorDesc;
     private LinearLayout header;
+    private View fabMenu;
 
     private ValueCallback<Uri[]> filePathCallback;
     private String pendingScanCallbackId;
@@ -88,8 +89,9 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
         loadingView = findViewById(R.id.loading_view);
         errorView = findViewById(R.id.error_view);
         webView = findViewById(R.id.web_view);
+        fabMenu = findViewById(R.id.btn_fab);
+        fabMenu.setOnClickListener(this::showFabMenu);
 
-        header.setPadding(0, Prefs.isFullscreenEnabled() ? 0 : UiUtil.statusBarHeight(this), 0, 0);
         applyFullscreen();
 
         ImageButton btnBack = findViewById(R.id.btn_back);
@@ -153,31 +155,43 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
      * 用户从屏幕边缘上滑可临时唤出系统栏（IMMERSIVE_STICKY 行为）。
      */
     private void applyFullscreen() {
-        if (!Prefs.isFullscreenEnabled()) return;
+        boolean fs = Prefs.isFullscreenEnabled();
+
+        // 顶栏与悬浮钮：全屏时隐藏 App 自带顶栏，网页铺满，仅保留悬浮菜单钮
+        header.setVisibility(fs ? View.GONE : View.VISIBLE);
+        fabMenu.setVisibility(fs ? View.VISIBLE : View.GONE);
+        header.setPadding(0, fs ? 0 : UiUtil.statusBarHeight(this), 0, 0);
+
         Window w = getWindow();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             w.setDecorFitsSystemWindows(false);
             WindowInsetsController c = w.getInsetsController();
             if (c != null) {
-                c.hide(WindowInsets.Type.systemBars());
-                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                if (fs) {
+                    c.hide(WindowInsets.Type.systemBars());
+                    c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                } else {
+                    c.show(WindowInsets.Type.systemBars());
+                }
             }
         } else {
-            w.getDecorView().setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_FULLSCREEN);
+            int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+            if (fs) {
+                flags |= View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN;
+            }
+            w.getDecorView().setSystemUiVisibility(flags);
         }
     }
 
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        // 旋转后状态栏高度与屏宽都变了，顶栏留白和网页字号要重算
-        header.setPadding(0, Prefs.isFullscreenEnabled() ? 0 : UiUtil.statusBarHeight(this), 0, 0);
+        // 旋转后状态栏高度与屏宽都变了，顶栏留白、可见性和网页字号要重算
+        applyFullscreen();
         if (webView != null) {
             webView.getSettings().setTextZoom(UiUtil.webTextZoom(this));
         }
@@ -450,6 +464,58 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
         menu.show();
     }
 
+    /** 全屏隐藏顶栏后，悬浮钮弹出的菜单：返回 / 刷新 / 首页 / 复制链接 / 设置。 */
+    private void showFabMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add(0, 11, 1, R.string.main_menu_back);
+        menu.getMenu().add(0, 12, 2, R.string.main_menu_refresh);
+        menu.getMenu().add(0, 13, 3, R.string.main_menu_home);
+        menu.getMenu().add(0, 14, 4, R.string.main_menu_share);
+        menu.getMenu().add(0, 15, 5, R.string.main_menu_settings);
+        menu.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 11:
+                    fabBack();
+                    return true;
+                case 12:
+                    webView.reload();
+                    return true;
+                case 13:
+                    webView.loadUrl(baseUrl);
+                    return true;
+                case 14:
+                    copyCurrentLink();
+                    return true;
+                case 15:
+                    openSettings();
+                    return true;
+                default:
+                    return false;
+            }
+        });
+        menu.show();
+    }
+
+    /** 悬浮菜单里的返回：有网页历史退一页，没有就走双击退出逻辑。 */
+    private void fabBack() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+            return;
+        }
+        handleBack();
+    }
+
+    private void copyCurrentLink() {
+        String u = webView != null ? webView.getUrl() : null;
+        if (TextUtils.isEmpty(u)) return;
+        android.content.ClipboardManager c = (android.content.ClipboardManager)
+                getSystemService(Context.CLIPBOARD_SERVICE);
+        if (c != null) {
+            c.setPrimaryClip(android.content.ClipData.newPlainText("url", u));
+            Toast.makeText(this, R.string.main_copied, Toast.LENGTH_SHORT).show();
+        }
+    }
+
     /** 有网页历史就退一页；首页再按一次（2 秒内）才退出，避免误触关掉大屏。 */
     private void handleBack() {
         if (webView != null && webView.canGoBack()) {
@@ -561,6 +627,7 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
     @Override
     protected void onResume() {
         super.onResume();
+        applyFullscreen();
         if (webView == null) return;
         webView.onResume();
         tvTitle.setVisibility(View.VISIBLE);

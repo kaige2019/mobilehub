@@ -24,6 +24,7 @@
     <string name="main_error_retry">重新加载</string>
     <string name="main_error_settings">检查服务器设置</string>
     <string name="main_exit_hint">再按一次退出</string>
+    <string name="main_menu_back">返回上一页</string>
     <string name="main_menu_refresh">刷新</string>
     <string name="main_menu_home">回到首页</string>
     <string name="main_menu_settings">设置</string>
@@ -149,7 +150,7 @@
     <string name="settings_text_zoom">大屏字号放大</string>
     <string name="settings_text_zoom_desc">在平板、触摸一体机上把网页正文放大，小屏不受影响</string>
     <string name="settings_fullscreen">沉浸全屏</string>
-    <string name="settings_fullscreen_desc">隐藏状态栏与导航栏，避免公共触摸屏被误退出；向下滑动可临时唤出</string>
+    <string name="settings_fullscreen_desc">开启后隐藏系统栏与顶部应用栏，网页整屏铺满；点右上角悬浮钮可返回或打开菜单，边缘上滑可临时唤出系统栏</string>
     <string name="home_carousel">轮播</string>
     <string name="settings_carousel">看板轮播间隔</string>
     <string name="carousel_none">至少添加 2 个系统才能轮播</string>
