@@ -4,8 +4,8 @@
     android:layout_height="match_parent"
     android:background="#000000">
 
-    <WebView
-        android:id="@+id/carousel_web"
+    <FrameLayout
+        android:id="@+id/carousel_container"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 

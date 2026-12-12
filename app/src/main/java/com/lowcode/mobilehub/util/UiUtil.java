@@ -61,6 +61,11 @@ public final class UiUtil {
         return id > 0 ? ctx.getResources().getDimensionPixelSize(id) : dp(ctx, 24);
     }
 
+    public static int navBarHeight(Context ctx) {
+        int id = ctx.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+        return id > 0 ? ctx.getResources().getDimensionPixelSize(id) : dp(ctx, 48);
+    }
+
     public static boolean isHttpUrl(String url) {
         if (url == null) return true;
         String lower = url.toLowerCase();

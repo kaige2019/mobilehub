@@ -53,6 +53,7 @@ public class HomeActivity extends AppCompatActivity {
     private TextView tvScanHint;
     private View btnScanLan;
     private View btnCarousel;
+    private View bottomBar;
 
     /** 正在探测的连接 id，用于显示「检测中」。 */
     private final Set<String> probing = new HashSet<>();
@@ -78,6 +79,7 @@ public class HomeActivity extends AppCompatActivity {
         tvScanHint = findViewById(R.id.btn_scan_hint);
         btnScanLan = findViewById(R.id.btn_scan_lan);
         btnCarousel = findViewById(R.id.btn_carousel);
+        bottomBar = findViewById(R.id.home_bottom_bar);
 
         applyInsets();
 
@@ -94,10 +96,13 @@ public class HomeActivity extends AppCompatActivity {
         applyGate();
     }
 
-    /** 状态栏高度随横竖屏变化，每次配置变化都要重算。 */
+    /** 状态栏 / 导航栏高度随横竖屏变化，每次配置变化都要重算。 */
     private void applyInsets() {
         int padH = getResources().getDimensionPixelSize(R.dimen.home_padding_h);
         header.setPadding(padH, UiUtil.statusBarHeight(this) + UiUtil.dp(this, 12), padH, UiUtil.dp(this, 10));
+        // 底部按钮栏避开设备系统导航栏，防止被压住
+        int navPad = UiUtil.dp(this, 14) + UiUtil.navBarHeight(this);
+        bottomBar.setPadding(padH, UiUtil.dp(this, 10), padH, navPad);
     }
 
     @Override

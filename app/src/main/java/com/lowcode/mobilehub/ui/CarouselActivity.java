@@ -17,6 +17,7 @@ import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
@@ -36,6 +37,9 @@ import java.util.List;
 /**
  * 看板轮播：把已添加的系统按顺序循环播放，每隔 N 秒（默认 10 秒）切下一屏。
  * 点一下屏幕暂停，再点一下继续；适用于车间、办公区大屏挂机展示。
+ *
+ * 每个系统对应一个独立 WebView，进入时一次性预加载；切屏只做显隐切换，
+ * 不再重新 loadUrl，避免切到下一屏时白屏几秒。
  */
 public class CarouselActivity extends AppCompatActivity {
 
@@ -43,7 +47,12 @@ public class CarouselActivity extends AppCompatActivity {
     private static final float TAP_SLOP_DP = 12f;
     private static final long TAP_MAX_MS = 260L;
 
-    private WebView webView;
+    /** 最多同时缓存的看板数量，超出后不再为非相邻屏创建 WebView，控制内存。 */
+    private static final int MAX_CACHE = 6;
+
+    private FrameLayout container;
+    private final List<WebView> webViews = new ArrayList<>();
+
     private TextView tvBadge;
     private TextView tvPaused;
     private ProgressBar progress;
@@ -83,7 +92,7 @@ public class CarouselActivity extends AppCompatActivity {
         }
         intervalMs = Math.max(3, Prefs.getCarouselIntervalSec()) * 1000;
 
-        webView = findViewById(R.id.carousel_web);
+        container = findViewById(R.id.carousel_container);
         tvBadge = findViewById(R.id.tv_badge);
         tvPaused = findViewById(R.id.tv_paused);
         progress = findViewById(R.id.carousel_progress);
@@ -92,7 +101,15 @@ public class CarouselActivity extends AppCompatActivity {
         findViewById(R.id.tv_exit).setOnClickListener(v -> finish());
         tvPaused.setOnClickListener(v -> togglePause(false));
 
-        setupWebView();
+        // 先为每屏占位，再按需创建并预加载 WebView
+        for (int i = 0; i < items.size(); i++) {
+            webViews.add(null);
+        }
+        for (int i = 0; i < items.size(); i++) {
+            if (i < MAX_CACHE) {
+                ensureWebView(i);
+            }
+        }
         show(0);
     }
 
@@ -120,9 +137,25 @@ public class CarouselActivity extends AppCompatActivity {
 
     // ---------------- WebView ----------------
 
+    /** 取第 i 屏的 WebView；不存在则创建、配置、加入容器并加载。 */
+    private WebView ensureWebView(int i) {
+        WebView existing = webViews.get(i);
+        if (existing != null) return existing;
+
+        WebView wv = new WebView(this);
+        wv.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        wv.setVisibility(View.GONE);
+        configureWebView(wv);
+        container.addView(wv);
+        wv.loadUrl(items.get(i).url);
+        webViews.set(i, wv);
+        return wv;
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
-    private void setupWebView() {
-        WebSettings s = webView.getSettings();
+    private void configureWebView(WebView wv) {
+        WebSettings s = wv.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
@@ -140,14 +173,14 @@ public class CarouselActivity extends AppCompatActivity {
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            cm.setAcceptThirdPartyCookies(webView, true);
+            cm.setAcceptThirdPartyCookies(wv, true);
         }
 
-        webView.setWebViewClient(new WebViewClient());
-        webView.setBackgroundColor(0xFF000000);
+        wv.setWebViewClient(new WebViewClient());
+        wv.setBackgroundColor(0xFF000000);
 
         // 点一下暂停 / 继续：不消费事件，网页自身的滚动和点击仍然正常
-        webView.setOnTouchListener((v, e) -> {
+        wv.setOnTouchListener((v, e) -> {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downX = e.getX();
@@ -172,11 +205,18 @@ public class CarouselActivity extends AppCompatActivity {
 
     private void show(int i) {
         if (items.isEmpty()) return;
+        ensureWebView(i);
         Connection c = items.get(i);
         String label = (c.name == null || c.name.isEmpty() ? c.host() : c.name);
         tvBadge.setText(label + "   " + (i + 1) + "/" + items.size()
                 + "   ·   " + (intervalMs / 1000) + " 秒/屏");
-        webView.loadUrl(c.url);
+        // 只切显隐，已加载的页面不再重新请求
+        for (int k = 0; k < webViews.size(); k++) {
+            WebView wv = webViews.get(k);
+            if (wv != null) {
+                wv.setVisibility(k == i ? View.VISIBLE : View.GONE);
+            }
+        }
         startCountdown();
     }
 
@@ -219,7 +259,7 @@ public class CarouselActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         hideSystemBars();
-        if (webView != null && !paused) startCountdown();
+        if (!paused) startCountdown();
     }
 
     @Override
@@ -233,11 +273,13 @@ public class CarouselActivity extends AppCompatActivity {
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         if (countdown != null) countdown.cancel();
-        if (webView != null) {
-            webView.stopLoading();
-            webView.loadUrl("about:blank");
-            webView.destroy();
+        for (WebView wv : webViews) {
+            if (wv != null) {
+                wv.stopLoading();
+                wv.destroy();
+            }
         }
+        webViews.clear();
         super.onDestroy();
     }
 }
