@@ -43,7 +43,7 @@
         android:layout_marginBottom="16dp"
         android:background="@drawable/bg_fab"
         android:contentDescription="@string/common_more"
-        android:src="@drawable/ic_more_vert"
+        android:src="@drawable/ic_settings"
         android:tint="#FFFFFF"
         android:visibility="gone" />
 

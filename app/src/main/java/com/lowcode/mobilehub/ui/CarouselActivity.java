@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
@@ -55,6 +56,9 @@ public class CarouselActivity extends AppCompatActivity {
     /** 控制层呼出后自动收起的时长。 */
     private static final long CONTROL_AUTO_HIDE_MS = 3000L;
 
+    /** 拖拽判定阈值：移动超过该距离才算拖动，否则视为点击。 */
+    private static final int FAB_DRAG_SLOP_DP = 8;
+
     /** 最多同时缓存的看板数量，超出后不再为非相邻屏创建 WebView，控制内存。 */
     private static final int MAX_CACHE = 6;
 
@@ -77,6 +81,10 @@ public class CarouselActivity extends AppCompatActivity {
 
     private boolean controlsVisible = false;
     private final Runnable hideControlsTask = this::hideControls;
+
+    private float fabDownRawX, fabDownRawY;
+    private int fabDownLeft, fabDownTop;
+    private boolean fabDragging;
 
     private float downX, downY;
     private long downAt;
@@ -111,7 +119,8 @@ public class CarouselActivity extends AppCompatActivity {
         bar = findViewById(R.id.carousel_bar);
         fab = findViewById(R.id.btn_fab);
 
-        fab.setOnClickListener(this::showFabMenu);
+        attachFabDrag();
+        applyFabSavedPosition();
         tvPaused.setOnClickListener(v -> togglePause(false));
 
         // 先为每屏占位，再按需创建并预加载 WebView
@@ -216,6 +225,71 @@ public class CarouselActivity extends AppCompatActivity {
             }
             return false;
         });
+    }
+
+    // ---------------- 浮窗拖拽 ----------------
+
+    private void attachFabDrag() {
+        int slop = UiUtil.dp(this, FAB_DRAG_SLOP_DP);
+        fab.setOnTouchListener((v, e) -> {
+            View parent = (View) v.getParent();
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    fabDownRawX = e.getRawX();
+                    fabDownRawY = e.getRawY();
+                    fabDownLeft = v.getLeft();
+                    fabDownTop = v.getTop();
+                    fabDragging = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    int dx = (int) (e.getRawX() - fabDownRawX);
+                    int dy = (int) (e.getRawY() - fabDownRawY);
+                    if (!fabDragging && Math.hypot(dx, dy) > slop) {
+                        fabDragging = true;
+                    }
+                    if (fabDragging) {
+                        int left = clamp(fabDownLeft + dx, 0, parent.getWidth() - v.getWidth());
+                        int top = clamp(fabDownTop + dy, 0, parent.getHeight() - v.getHeight());
+                        setFabMargin(left, top);
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (fabDragging) {
+                        Prefs.setCarouselFabX(v.getLeft());
+                        Prefs.setCarouselFabY(v.getTop());
+                    } else {
+                        showFabMenu(v);
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        });
+    }
+
+    private void setFabMargin(int left, int top) {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) fab.getLayoutParams();
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.leftMargin = left;
+        lp.topMargin = top;
+        fab.setLayoutParams(lp);
+    }
+
+    private void applyFabSavedPosition() {
+        fab.post(() -> {
+            int x = Prefs.getCarouselFabX();
+            int y = Prefs.getCarouselFabY();
+            if (x < 0 || y < 0) return;
+            View parent = (View) fab.getParent();
+            int left = clamp(x, 0, Math.max(0, parent.getWidth() - fab.getWidth()));
+            int top = clamp(y, 0, Math.max(0, parent.getHeight() - fab.getHeight()));
+            setFabMargin(left, top);
+        });
+    }
+
+    private static int clamp(int v, int min, int max) {
+        return Math.max(min, Math.min(max, v));
     }
 
     // ---------------- 控制层显隐 ----------------

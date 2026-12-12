@@ -44,6 +44,9 @@ public final class Prefs {
     public static final String KEY_SCAN_PORTS = "scan_ports";
     /** 上次自检填的 IP:端口，方便重复测试。 */
     public static final String KEY_SELFCHECK_LAST = "selfcheck_last";
+    /** 轮播浮窗钮位置（px），-1 表示未保存，用默认右下角。 */
+    public static final String KEY_CAROUSEL_FAB_X = "carousel_fab_x";
+    public static final String KEY_CAROUSEL_FAB_Y = "carousel_fab_y";
 
     /** 出厂默认网段：用户指定的几条，加本机网段由扫描页自动补。 */
     public static final String DEFAULT_SCAN_SUBNETS =
@@ -288,6 +291,24 @@ public final class Prefs {
 
     public static void setSelfCheckLast(String value) {
         s().edit().putString(KEY_SELFCHECK_LAST, value == null ? "" : value).apply();
+    }
+
+    /** 轮播浮窗钮横向位置（px），-1 表示未保存。 */
+    public static int getCarouselFabX() {
+        return s().getInt(KEY_CAROUSEL_FAB_X, -1);
+    }
+
+    public static void setCarouselFabX(int x) {
+        s().edit().putInt(KEY_CAROUSEL_FAB_X, x).apply();
+    }
+
+    /** 轮播浮窗钮纵向位置（px），-1 表示未保存。 */
+    public static int getCarouselFabY() {
+        return s().getInt(KEY_CAROUSEL_FAB_Y, -1);
+    }
+
+    public static void setCarouselFabY(int y) {
+        s().edit().putInt(KEY_CAROUSEL_FAB_Y, y).apply();
     }
 
     /** 清理会话相关的数据，用于“退出登录 / 切换服务器”。 */    public static void clearSession() {
