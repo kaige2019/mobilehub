@@ -1,5 +1,7 @@
 package com.lowcode.mobilehub.ui;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.os.Build;
@@ -13,6 +15,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -40,19 +43,32 @@ import java.util.List;
  * 每个系统对应一个独立 WebView，进入时一次性预加载；切屏只做显隐切换，
  * 不再重新 loadUrl，避免切到下一屏时白屏几秒。
  *
- * 顶部状态条默认隐藏，点一下屏幕呼出、数秒无操作自动收起；操作入口走全局可拖拽浮窗菜单。
+ * 支持手动左右滑动切换上一屏 / 下一屏：跟手平移，松手按位移或甩动速度判定翻页，
+ * 不足则回弹；首尾环绕。顶部状态条默认隐藏，点一下屏幕呼出、数秒无操作自动收起。
  */
 public class CarouselActivity extends AppCompatActivity {
 
-    /** 位移与时长阈值：小于它才算“点一下”，避免滑动翻页时误触发。 */
+    /** 点一下判定：位移与时长阈值。 */
     private static final float TAP_SLOP_DP = 12f;
     private static final long TAP_MAX_MS = 260L;
+
+    /** 翻页手势：方向判定位移阈值。 */
+    private static final float DRAG_SLOP_DP = 12f;
+    /** 松手翻页：位移超过屏宽比例即翻页。 */
+    private static final float PAGE_RATIO = 0.25f;
+    /** 甩动翻页速度阈值（px/ms）。 */
+    private static final float FLING_VELOCITY = 0.35f;
 
     /** 控制层呼出后自动收起的时长。 */
     private static final long CONTROL_AUTO_HIDE_MS = 3000L;
 
     /** 最多同时缓存的看板数量，超出后不再为非相邻屏创建 WebView，控制内存。 */
     private static final int MAX_CACHE = 6;
+
+    /** 手势状态：未判定 / 横向翻页 / 纵向滚动。 */
+    private static final int STATE_NONE = 0;
+    private static final int STATE_HORIZONTAL = 1;
+    private static final int STATE_VERTICAL = 2;
 
     private FrameLayout container;
     private final List<WebView> webViews = new ArrayList<>();
@@ -73,13 +89,18 @@ public class CarouselActivity extends AppCompatActivity {
     private boolean controlsVisible = false;
     private final Runnable hideControlsTask = this::hideControls;
 
-    private float downX, downY;
+    // ---------------- 翻页手势 ----------------
+    private int dragState = STATE_NONE;
+    private float downRawX, downRawY;
     private long downAt;
+    private float lastRawX;
+    private long lastMoveAt;
+    private float lastVelocity;
+    private WebView dragCur, dragPrev, dragNext;
 
     private final Runnable nextTask = () -> {
         if (items.size() < 2) return;
-        index = (index + 1) % items.size();
-        show(index);
+        goTo((index + 1) % items.size(), 1);
     };
 
     @Override
@@ -213,26 +234,200 @@ public class CarouselActivity extends AppCompatActivity {
         wv.setWebViewClient(new WebViewClient());
         wv.setBackgroundColor(0xFF000000);
 
-        // 点一下呼出 / 收起状态条：不消费事件，网页自身的滚动和点击仍然正常
+        // 手势：横向翻页由本层接管跟手平移；纵向滚动放行给网页；轻点呼出/收起状态条。
         wv.setOnTouchListener((v, e) -> {
+            float rawX = e.getRawX();
+            float rawY = e.getRawY();
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    downX = e.getX();
-                    downY = e.getY();
+                    dragState = STATE_NONE;
+                    downRawX = rawX;
+                    downRawY = rawY;
                     downAt = SystemClock.uptimeMillis();
-                    break;
+                    lastRawX = rawX;
+                    lastMoveAt = downAt;
+                    lastVelocity = 0;
+                    pauseCountdown();
+                    return false;
+
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = rawX - downRawX;
+                    float dy = rawY - downRawY;
+                    float slop = DRAG_SLOP_DP * getResources().getDisplayMetrics().density;
+
+                    if (dragState == STATE_NONE) {
+                        if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
+                            dragState = STATE_HORIZONTAL;
+                            preparePeers();
+                        } else if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
+                            dragState = STATE_VERTICAL;
+                        }
+                    }
+                    if (dragState == STATE_HORIZONTAL) {
+                        long now = SystemClock.uptimeMillis();
+                        long dt = now - lastMoveAt;
+                        if (dt > 0) lastVelocity = (rawX - lastRawX) / dt;
+                        lastRawX = rawX;
+                        lastMoveAt = now;
+                        onDragMove(dx);
+                        return true;
+                    }
+                    return false;
+                }
+
                 case MotionEvent.ACTION_UP:
-                    float slop = TAP_SLOP_DP * getResources().getDisplayMetrics().density;
-                    boolean tap = Math.abs(e.getX() - downX) < slop
-                            && Math.abs(e.getY() - downY) < slop
-                            && SystemClock.uptimeMillis() - downAt < TAP_MAX_MS;
-                    if (tap) toggleControls();
-                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    if (dragState == STATE_HORIZONTAL) {
+                        onDragEnd(rawX - downRawX);
+                        return true;
+                    }
+                    if (dragState == STATE_NONE) {
+                        float tapSlop = TAP_SLOP_DP * getResources().getDisplayMetrics().density;
+                        boolean tap = Math.abs(rawX - downRawX) < tapSlop
+                                && Math.abs(rawY - downRawY) < tapSlop
+                                && SystemClock.uptimeMillis() - downAt < TAP_MAX_MS;
+                        if (tap) toggleControls();
+                        resumeCountdownIfNeeded();
+                    }
+                    return false;
+
                 default:
-                    break;
+                    return false;
             }
-            return false;
         });
+    }
+
+    // ---------------- 翻页手势处理 ----------------
+
+    private void preparePeers() {
+        int n = items.size();
+        dragCur = currentWebView();
+        if (n < 2) {
+            dragPrev = null;
+            dragNext = null;
+            return;
+        }
+        dragPrev = ensureWebView((index - 1 + n) % n);
+        dragNext = ensureWebView((index + 1) % n);
+        layoutPeers();
+    }
+
+    /** 把当前页放正中，上一屏贴左、下一屏贴右，其余隐藏。 */
+    private void layoutPeers() {
+        int n = items.size();
+        if (n < 2) return;
+        int w = container.getWidth();
+        int prev = (index - 1 + n) % n;
+        int next = (index + 1) % n;
+        for (int k = 0; k < webViews.size(); k++) {
+            WebView wv = webViews.get(k);
+            if (wv == null) continue;
+            if (k == index) {
+                wv.setVisibility(View.VISIBLE);
+                wv.setTranslationX(0);
+            } else if (k == prev) {
+                wv.setVisibility(View.VISIBLE);
+                wv.setTranslationX(-w);
+            } else if (k == next) {
+                wv.setVisibility(View.VISIBLE);
+                wv.setTranslationX(w);
+            } else {
+                wv.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    private void onDragMove(float dx) {
+        if (dragCur == null) return;
+        int w = container.getWidth();
+        dragCur.setTranslationX(dx);
+        if (dragNext != null) dragNext.setTranslationX(w + dx);
+        if (dragPrev != null) dragPrev.setTranslationX(-w + dx);
+    }
+
+    private void onDragEnd(float dx) {
+        int n = items.size();
+        if (n < 2) {
+            resetDragState();
+            resumeCountdownIfNeeded();
+            return;
+        }
+        int w = container.getWidth();
+        boolean toNext = dx < -w * PAGE_RATIO || lastVelocity < -FLING_VELOCITY;
+        boolean toPrev = dx > w * PAGE_RATIO || lastVelocity > FLING_VELOCITY;
+
+        if (toNext) {
+            int target = (index + 1) % n;
+            animateTo(target, 1);
+        } else if (toPrev) {
+            int target = (index - 1 + n) % n;
+            animateTo(target, -1);
+        } else {
+            animateBack();
+        }
+    }
+
+    /** 翻页动画：当前页滑出，相邻页滑入。 */
+    private void animateTo(int target, int dir) {
+        int w = container.getWidth();
+        WebView from = dragCur;
+        WebView side = dir > 0 ? dragNext : dragPrev;
+        float fromStart = from != null ? from.getTranslationX() : 0;
+        float fromEnd = dir > 0 ? -w : w;
+        float sideStart = side != null ? side.getTranslationX() : (dir > 0 ? w : -w);
+        float sideEnd = 0;
+
+        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(280);
+        anim.setInterpolator(new DecelerateInterpolator());
+        anim.addUpdateListener(a -> {
+            float f = (float) a.getAnimatedValue();
+            if (from != null) from.setTranslationX(fromStart + (fromEnd - fromStart) * f);
+            if (side != null) side.setTranslationX(sideStart + (sideEnd - sideStart) * f);
+        });
+        anim.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                index = target;
+                show(index);
+                resetDragState();
+            }
+        });
+        anim.start();
+    }
+
+    /** 回弹：三页回到各自原位。 */
+    private void animateBack() {
+        int w = container.getWidth();
+        WebView from = dragCur;
+        WebView next = dragNext;
+        WebView prev = dragPrev;
+
+        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(220);
+        anim.setInterpolator(new DecelerateInterpolator());
+        anim.addUpdateListener(a -> {
+            float f = (float) a.getAnimatedValue();
+            if (from != null) from.setTranslationX(from.getTranslationX() * (1 - f));
+            if (next != null) next.setTranslationX(w + (next.getTranslationX() - w) * (1 - f));
+            if (prev != null) prev.setTranslationX(-w + (prev.getTranslationX() + w) * (1 - f));
+        });
+        anim.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                show(index);
+                resetDragState();
+            }
+        });
+        anim.start();
+    }
+
+    private void resetDragState() {
+        dragState = STATE_NONE;
+        dragCur = null;
+        dragPrev = null;
+        dragNext = null;
+        lastVelocity = 0;
     }
 
     // ---------------- 状态条显隐 ----------------
@@ -263,14 +458,24 @@ public class CarouselActivity extends AppCompatActivity {
         String label = (c.name == null || c.name.isEmpty() ? c.host() : c.name);
         tvBadge.setText(label + "   " + (i + 1) + "/" + items.size()
                 + "   ·   " + (intervalMs / 1000) + " 秒/屏");
-        // 只切显隐，已加载的页面不再重新请求
+        // 复位平移与显隐，已加载的页面不再重新请求
         for (int k = 0; k < webViews.size(); k++) {
             WebView wv = webViews.get(k);
             if (wv != null) {
+                wv.setTranslationX(0);
                 wv.setVisibility(k == i ? View.VISIBLE : View.GONE);
             }
         }
         startCountdown();
+    }
+
+    /** 自动切到指定屏（环绕）。 */
+    private void goTo(int target, int dir) {
+        if (items.size() < 2) return;
+        dragCur = currentWebView();
+        dragPrev = ensureWebView((target - 1 + items.size()) % items.size());
+        dragNext = ensureWebView((target + 1) % items.size());
+        animateTo(target, dir);
     }
 
     /** 启动倒计时：进度条同步走一遍，走完自动切下一屏。 */
@@ -289,6 +494,15 @@ public class CarouselActivity extends AppCompatActivity {
         handler.postDelayed(nextTask, intervalMs);
     }
 
+    private void pauseCountdown() {
+        handler.removeCallbacks(nextTask);
+        if (countdown != null) countdown.cancel();
+    }
+
+    private void resumeCountdownIfNeeded() {
+        if (!paused) startCountdown();
+    }
+
     /**
      * @param byTap true 表示由点击屏幕触发（此时给个轻提示），false 表示点的是中间的提示块
      */
@@ -297,8 +511,7 @@ public class CarouselActivity extends AppCompatActivity {
         tvPaused.setVisibility(paused ? View.VISIBLE : View.GONE);
 
         if (paused) {
-            handler.removeCallbacks(nextTask);
-            if (countdown != null) countdown.cancel();
+            pauseCountdown();
             if (!byTap) UiUtil.toast(this, "已暂停");
         } else {
             startCountdown();
