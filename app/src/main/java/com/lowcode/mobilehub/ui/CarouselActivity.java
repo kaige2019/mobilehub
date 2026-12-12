@@ -2,13 +2,11 @@ package com.lowcode.mobilehub.ui;
 
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
-import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
@@ -20,13 +18,11 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
-import android.widget.ImageButton;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.widget.PopupMenu;
 
 import com.lowcode.mobilehub.BuildConfig;
 import com.lowcode.mobilehub.R;
@@ -44,8 +40,7 @@ import java.util.List;
  * 每个系统对应一个独立 WebView，进入时一次性预加载；切屏只做显隐切换，
  * 不再重新 loadUrl，避免切到下一屏时白屏几秒。
  *
- * 顶部状态条与浮窗菜单钮默认隐藏，点一下屏幕呼出，数秒无操作自动收起；
- * 浮窗菜单提供返回上一页、刷新、回首页、暂停 / 继续、设置。
+ * 顶部状态条默认隐藏，点一下屏幕呼出、数秒无操作自动收起；操作入口走全局可拖拽浮窗菜单。
  */
 public class CarouselActivity extends AppCompatActivity {
 
@@ -55,9 +50,6 @@ public class CarouselActivity extends AppCompatActivity {
 
     /** 控制层呼出后自动收起的时长。 */
     private static final long CONTROL_AUTO_HIDE_MS = 3000L;
-
-    /** 拖拽判定阈值：移动超过该距离才算拖动，否则视为点击。 */
-    private static final int FAB_DRAG_SLOP_DP = 8;
 
     /** 最多同时缓存的看板数量，超出后不再为非相邻屏创建 WebView，控制内存。 */
     private static final int MAX_CACHE = 6;
@@ -69,7 +61,6 @@ public class CarouselActivity extends AppCompatActivity {
     private TextView tvPaused;
     private ProgressBar progress;
     private View bar;
-    private ImageButton fab;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<Connection> items = new ArrayList<>();
@@ -81,10 +72,6 @@ public class CarouselActivity extends AppCompatActivity {
 
     private boolean controlsVisible = false;
     private final Runnable hideControlsTask = this::hideControls;
-
-    private float fabDownRawX, fabDownRawY;
-    private int fabDownLeft, fabDownTop;
-    private boolean fabDragging;
 
     private float downX, downY;
     private long downAt;
@@ -117,11 +104,32 @@ public class CarouselActivity extends AppCompatActivity {
         tvPaused = findViewById(R.id.tv_paused);
         progress = findViewById(R.id.carousel_progress);
         bar = findViewById(R.id.carousel_bar);
-        fab = findViewById(R.id.btn_fab);
 
-        attachFabDrag();
-        applyFabSavedPosition();
         tvPaused.setOnClickListener(v -> togglePause(false));
+
+        FloatingMenuHelper.Options fabOpts = new FloatingMenuHelper.Options();
+        fabOpts.showBack = true;
+        fabOpts.showRefresh = true;
+        fabOpts.showPause = true;
+        fabOpts.paused = paused;
+        FloatingMenuHelper.attach(this, fabOpts, new FloatingMenuHelper.Actions(this) {
+            @Override
+            public void onBack() {
+                WebView wv = currentWebView();
+                if (wv != null && wv.canGoBack()) wv.goBack();
+            }
+
+            @Override
+            public void onRefresh() {
+                WebView wv = currentWebView();
+                if (wv != null) wv.reload();
+            }
+
+            @Override
+            public void onPauseToggle() {
+                togglePause(false);
+            }
+        });
 
         // 先为每屏占位，再按需创建并预加载 WebView
         for (int i = 0; i < items.size(); i++) {
@@ -205,7 +213,7 @@ public class CarouselActivity extends AppCompatActivity {
         wv.setWebViewClient(new WebViewClient());
         wv.setBackgroundColor(0xFF000000);
 
-        // 点一下呼出 / 收起控制层：不消费事件，网页自身的滚动和点击仍然正常
+        // 点一下呼出 / 收起状态条：不消费事件，网页自身的滚动和点击仍然正常
         wv.setOnTouchListener((v, e) -> {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
@@ -227,77 +235,11 @@ public class CarouselActivity extends AppCompatActivity {
         });
     }
 
-    // ---------------- 浮窗拖拽 ----------------
-
-    private void attachFabDrag() {
-        int slop = UiUtil.dp(this, FAB_DRAG_SLOP_DP);
-        fab.setOnTouchListener((v, e) -> {
-            View parent = (View) v.getParent();
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    fabDownRawX = e.getRawX();
-                    fabDownRawY = e.getRawY();
-                    fabDownLeft = v.getLeft();
-                    fabDownTop = v.getTop();
-                    fabDragging = false;
-                    return true;
-                case MotionEvent.ACTION_MOVE:
-                    int dx = (int) (e.getRawX() - fabDownRawX);
-                    int dy = (int) (e.getRawY() - fabDownRawY);
-                    if (!fabDragging && Math.hypot(dx, dy) > slop) {
-                        fabDragging = true;
-                    }
-                    if (fabDragging) {
-                        int left = clamp(fabDownLeft + dx, 0, parent.getWidth() - v.getWidth());
-                        int top = clamp(fabDownTop + dy, 0, parent.getHeight() - v.getHeight());
-                        setFabMargin(left, top);
-                    }
-                    return true;
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    if (fabDragging) {
-                        Prefs.setCarouselFabX(v.getLeft());
-                        Prefs.setCarouselFabY(v.getTop());
-                    } else {
-                        showFabMenu(v);
-                    }
-                    return true;
-                default:
-                    return false;
-            }
-        });
-    }
-
-    private void setFabMargin(int left, int top) {
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) fab.getLayoutParams();
-        lp.gravity = Gravity.TOP | Gravity.START;
-        lp.leftMargin = left;
-        lp.topMargin = top;
-        fab.setLayoutParams(lp);
-    }
-
-    private void applyFabSavedPosition() {
-        fab.post(() -> {
-            int x = Prefs.getCarouselFabX();
-            int y = Prefs.getCarouselFabY();
-            if (x < 0 || y < 0) return;
-            View parent = (View) fab.getParent();
-            int left = clamp(x, 0, Math.max(0, parent.getWidth() - fab.getWidth()));
-            int top = clamp(y, 0, Math.max(0, parent.getHeight() - fab.getHeight()));
-            setFabMargin(left, top);
-        });
-    }
-
-    private static int clamp(int v, int min, int max) {
-        return Math.max(min, Math.min(max, v));
-    }
-
-    // ---------------- 控制层显隐 ----------------
+    // ---------------- 状态条显隐 ----------------
 
     private void showControls() {
         controlsVisible = true;
         bar.setVisibility(View.VISIBLE);
-        fab.setVisibility(View.VISIBLE);
         handler.removeCallbacks(hideControlsTask);
         handler.postDelayed(hideControlsTask, CONTROL_AUTO_HIDE_MS);
     }
@@ -305,51 +247,11 @@ public class CarouselActivity extends AppCompatActivity {
     private void hideControls() {
         controlsVisible = false;
         bar.setVisibility(View.GONE);
-        fab.setVisibility(View.GONE);
     }
 
     private void toggleControls() {
         if (controlsVisible) hideControls();
         else showControls();
-    }
-
-    /** 浮窗菜单：返回上一页 / 刷新 / 回首页 / 暂停·继续 / 设置。 */
-    private void showFabMenu(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 1, 1, R.string.main_menu_back);
-        menu.getMenu().add(0, 2, 2, R.string.main_menu_refresh);
-        menu.getMenu().add(0, 3, 3, R.string.main_menu_home);
-        menu.getMenu().add(0, 4, 4, paused ? R.string.carousel_menu_resume : R.string.carousel_menu_pause);
-        menu.getMenu().add(0, 5, 5, R.string.main_menu_settings);
-
-        menu.setOnMenuItemClickListener(item -> {
-            WebView wv = currentWebView();
-            switch (item.getItemId()) {
-                case 1:
-                    if (wv != null && wv.canGoBack()) wv.goBack();
-                    return true;
-                case 2:
-                    if (wv != null) wv.reload();
-                    return true;
-                case 3:
-                    finish();
-                    return true;
-                case 4:
-                    togglePause(false);
-                    return true;
-                case 5:
-                    startActivity(new Intent(this, SettingsActivity.class));
-                    return true;
-                default:
-                    return false;
-            }
-        });
-        menu.setOnDismissListener(m -> {
-            if (controlsVisible) handler.postDelayed(hideControlsTask, CONTROL_AUTO_HIDE_MS);
-        });
-
-        handler.removeCallbacks(hideControlsTask);
-        menu.show();
     }
 
     // ---------------- 轮播 ----------------

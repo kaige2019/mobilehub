@@ -71,7 +71,6 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
     private TextView tvTitle;
     private TextView tvErrorDesc;
     private LinearLayout header;
-    private View fabMenu;
 
     private ValueCallback<Uri[]> filePathCallback;
     private String pendingScanCallbackId;
@@ -89,8 +88,6 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
         loadingView = findViewById(R.id.loading_view);
         errorView = findViewById(R.id.error_view);
         webView = findViewById(R.id.web_view);
-        fabMenu = findViewById(R.id.btn_fab);
-        fabMenu.setOnClickListener(this::showFabMenu);
 
         applyFullscreen();
 
@@ -146,6 +143,27 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
             webView.loadUrl(startUrl);
         }
         tvTitle.setText(title);
+
+        FloatingMenuHelper.Options fabOpts = new FloatingMenuHelper.Options();
+        fabOpts.showBack = true;
+        fabOpts.showRefresh = true;
+        fabOpts.showCopy = true;
+        FloatingMenuHelper.attach(this, fabOpts, new FloatingMenuHelper.Actions(this) {
+            @Override
+            public void onBack() {
+                fabBack();
+            }
+
+            @Override
+            public void onRefresh() {
+                if (webView != null) webView.reload();
+            }
+
+            @Override
+            public void onCopy() {
+                copyCurrentLink();
+            }
+        });
     }
 
     // ---------------- WebView 配置 ----------------
@@ -159,7 +177,6 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
 
         // 顶栏与悬浮钮：全屏时隐藏 App 自带顶栏，网页铺满，仅保留悬浮菜单钮
         header.setVisibility(fs ? View.GONE : View.VISIBLE);
-        fabMenu.setVisibility(fs ? View.VISIBLE : View.GONE);
         header.setPadding(0, fs ? 0 : UiUtil.statusBarHeight(this), 0, 0);
 
         Window w = getWindow();
@@ -455,38 +472,6 @@ public class MainActivity extends AppCompatActivity implements Bridge.TitleHost 
                     }
                     return true;
                 case 4:
-                    openSettings();
-                    return true;
-                default:
-                    return false;
-            }
-        });
-        menu.show();
-    }
-
-    /** 全屏隐藏顶栏后，悬浮钮弹出的菜单：返回 / 刷新 / 首页 / 复制链接 / 设置。 */
-    private void showFabMenu(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 11, 1, R.string.main_menu_back);
-        menu.getMenu().add(0, 12, 2, R.string.main_menu_refresh);
-        menu.getMenu().add(0, 13, 3, R.string.main_menu_home);
-        menu.getMenu().add(0, 14, 4, R.string.main_menu_share);
-        menu.getMenu().add(0, 15, 5, R.string.main_menu_settings);
-        menu.setOnMenuItemClickListener(item -> {
-            switch (item.getItemId()) {
-                case 11:
-                    fabBack();
-                    return true;
-                case 12:
-                    webView.reload();
-                    return true;
-                case 13:
-                    webView.loadUrl(baseUrl);
-                    return true;
-                case 14:
-                    copyCurrentLink();
-                    return true;
-                case 15:
                     openSettings();
                     return true;
                 default:

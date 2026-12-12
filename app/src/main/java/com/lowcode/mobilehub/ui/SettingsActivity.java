@@ -79,6 +79,11 @@ public class SettingsActivity extends AppCompatActivity {
                 + "\n包名：" + BuildConfig.APPLICATION_ID
                 + "\n支持：Android " + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N ? "7.0+" : "7.0+")
                 + "\n说明：本项目为自研通用 Web 应用容器，用于技术研究与私有化部署验证。");
+
+        FloatingMenuHelper.Options fabOpts = new FloatingMenuHelper.Options();
+        fabOpts.showSettings = false;
+        FloatingMenuHelper.attach(this, fabOpts, new FloatingMenuHelper.Actions(this) {
+        });
     }
 
     /** 触摸屏适配：大屏字号放大、沉浸全屏。 */

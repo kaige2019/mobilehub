@@ -94,6 +94,12 @@ public class HomeActivity extends AppCompatActivity {
         findViewById(R.id.hd_title).setOnClickListener(v -> onTitleTap());
 
         applyGate();
+
+        FloatingMenuHelper.Options fabOpts = new FloatingMenuHelper.Options();
+        fabOpts.showHome = false;
+        fabOpts.showSettings = false;
+        FloatingMenuHelper.attach(this, fabOpts, new FloatingMenuHelper.Actions(this) {
+        });
     }
 
     /** 状态栏 / 导航栏高度随横竖屏变化，每次配置变化都要重算。 */

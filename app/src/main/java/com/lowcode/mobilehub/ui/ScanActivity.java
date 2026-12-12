@@ -108,6 +108,11 @@ public class ScanActivity extends AppCompatActivity {
                 != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
         }
+
+        FloatingMenuHelper.Options fabOpts = new FloatingMenuHelper.Options();
+        fabOpts.showSettings = false;
+        FloatingMenuHelper.attach(this, fabOpts, new FloatingMenuHelper.Actions(this) {
+        });
     }
 
     @Override

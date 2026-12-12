@@ -81,6 +81,10 @@ public class LanScanActivity extends AppCompatActivity {
         renderSubnets();
         renderPorts();
         startScan();
+
+        FloatingMenuHelper.attach(this, new FloatingMenuHelper.Options(),
+                new FloatingMenuHelper.Actions(this) {
+                });
     }
 
     // ---------------- 网段选择 ----------------

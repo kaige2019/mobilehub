@@ -75,6 +75,10 @@ public class AddConnectionActivity extends AppCompatActivity {
         } else {
             tvTitle.setText(R.string.add_title);
         }
+
+        FloatingMenuHelper.attach(this, new FloatingMenuHelper.Options(),
+                new FloatingMenuHelper.Actions(this) {
+                });
     }
 
     private void save() {

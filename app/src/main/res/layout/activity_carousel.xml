@@ -33,20 +33,6 @@
             android:textSize="12.5sp" />
     </LinearLayout>
 
-    <!-- 浮窗菜单钮：返回 / 刷新 / 回首页 / 暂停 / 设置 -->
-    <ImageButton
-        android:id="@+id/btn_fab"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:layout_gravity="end|bottom"
-        android:layout_marginEnd="16dp"
-        android:layout_marginBottom="16dp"
-        android:background="@drawable/bg_fab"
-        android:contentDescription="@string/common_more"
-        android:src="@drawable/ic_settings"
-        android:tint="#FFFFFF"
-        android:visibility="gone" />
-
     <!-- 底部倒计时进度 -->
     <ProgressBar
         android:id="@+id/carousel_progress"

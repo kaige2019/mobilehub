@@ -63,6 +63,8 @@
     <string name="common_ok">知道了</string>
     <string name="common_back">返回</string>
     <string name="common_more">更多</string>
+    <string name="common_exit">退出</string>
+    <string name="menu_home_list">返回列表</string>
 
     <!-- 系统列表 -->
     <string name="home_title">我的系统</string>
