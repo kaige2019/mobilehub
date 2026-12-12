@@ -9,7 +9,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- 顶部状态条：第几屏 / 间隔 / 退出 -->
+    <!-- 顶部状态条：默认隐藏，点屏呼出，数秒后自动收起 -->
     <LinearLayout
         android:id="@+id/carousel_bar"
         android:layout_width="match_parent"
@@ -19,7 +19,8 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="16dp"
-        android:paddingVertical="10dp">
+        android:paddingVertical="10dp"
+        android:visibility="gone">
 
         <TextView
             android:id="@+id/tv_badge"
@@ -30,17 +31,21 @@
             android:maxLines="1"
             android:textColor="#E8EDF5"
             android:textSize="12.5sp" />
-
-        <TextView
-            android:id="@+id/tv_exit"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="6dp"
-            android:text="退出轮播"
-            android:textColor="#93A7C6"
-            android:textSize="12.5sp" />
     </LinearLayout>
+
+    <!-- 浮窗菜单钮：返回 / 刷新 / 回首页 / 暂停 / 设置 -->
+    <ImageButton
+        android:id="@+id/btn_fab"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_gravity="end|bottom"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/bg_fab"
+        android:contentDescription="@string/common_more"
+        android:src="@drawable/ic_more_vert"
+        android:tint="#FFFFFF"
+        android:visibility="gone" />
 
     <!-- 底部倒计时进度 -->
     <ProgressBar

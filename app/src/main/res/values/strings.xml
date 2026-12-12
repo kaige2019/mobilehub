@@ -158,5 +158,7 @@
     <string name="settings_show_carousel">显示看板轮播</string>
     <string name="settings_show_carousel_desc">打开后首页出现「轮播」按钮，需至少 2 个系统；仅平板/大屏支持</string>
     <string name="settings_show_carousel_phone">手机屏幕不支持看板轮播，请在平板或触摸一体机上使用</string>
+    <string name="carousel_menu_pause">暂停</string>
+    <string name="carousel_menu_resume">继续</string>
 </resources>
 

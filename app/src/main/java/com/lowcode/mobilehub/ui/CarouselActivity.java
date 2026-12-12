@@ -2,6 +2,7 @@ package com.lowcode.mobilehub.ui;
 
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
+import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -18,11 +19,13 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.PopupMenu;
 
 import com.lowcode.mobilehub.BuildConfig;
 import com.lowcode.mobilehub.R;
@@ -36,16 +39,21 @@ import java.util.List;
 
 /**
  * 看板轮播：把已添加的系统按顺序循环播放，每隔 N 秒（默认 10 秒）切下一屏。
- * 点一下屏幕暂停，再点一下继续；适用于车间、办公区大屏挂机展示。
  *
  * 每个系统对应一个独立 WebView，进入时一次性预加载；切屏只做显隐切换，
  * 不再重新 loadUrl，避免切到下一屏时白屏几秒。
+ *
+ * 顶部状态条与浮窗菜单钮默认隐藏，点一下屏幕呼出，数秒无操作自动收起；
+ * 浮窗菜单提供返回上一页、刷新、回首页、暂停 / 继续、设置。
  */
 public class CarouselActivity extends AppCompatActivity {
 
-    /** 位移与时长阈值：小于它才算“点一下”，避免滑动翻页时误暂停。 */
+    /** 位移与时长阈值：小于它才算“点一下”，避免滑动翻页时误触发。 */
     private static final float TAP_SLOP_DP = 12f;
     private static final long TAP_MAX_MS = 260L;
+
+    /** 控制层呼出后自动收起的时长。 */
+    private static final long CONTROL_AUTO_HIDE_MS = 3000L;
 
     /** 最多同时缓存的看板数量，超出后不再为非相邻屏创建 WebView，控制内存。 */
     private static final int MAX_CACHE = 6;
@@ -57,6 +65,7 @@ public class CarouselActivity extends AppCompatActivity {
     private TextView tvPaused;
     private ProgressBar progress;
     private View bar;
+    private ImageButton fab;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<Connection> items = new ArrayList<>();
@@ -65,6 +74,9 @@ public class CarouselActivity extends AppCompatActivity {
     private int intervalMs = 10000;
     private boolean paused = false;
     private ValueAnimator countdown;
+
+    private boolean controlsVisible = false;
+    private final Runnable hideControlsTask = this::hideControls;
 
     private float downX, downY;
     private long downAt;
@@ -97,8 +109,9 @@ public class CarouselActivity extends AppCompatActivity {
         tvPaused = findViewById(R.id.tv_paused);
         progress = findViewById(R.id.carousel_progress);
         bar = findViewById(R.id.carousel_bar);
+        fab = findViewById(R.id.btn_fab);
 
-        findViewById(R.id.tv_exit).setOnClickListener(v -> finish());
+        fab.setOnClickListener(this::showFabMenu);
         tvPaused.setOnClickListener(v -> togglePause(false));
 
         // 先为每屏占位，再按需创建并预加载 WebView
@@ -153,6 +166,10 @@ public class CarouselActivity extends AppCompatActivity {
         return wv;
     }
 
+    private WebView currentWebView() {
+        return (index >= 0 && index < webViews.size()) ? webViews.get(index) : null;
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private void configureWebView(WebView wv) {
         WebSettings s = wv.getSettings();
@@ -179,7 +196,7 @@ public class CarouselActivity extends AppCompatActivity {
         wv.setWebViewClient(new WebViewClient());
         wv.setBackgroundColor(0xFF000000);
 
-        // 点一下暂停 / 继续：不消费事件，网页自身的滚动和点击仍然正常
+        // 点一下呼出 / 收起控制层：不消费事件，网页自身的滚动和点击仍然正常
         wv.setOnTouchListener((v, e) -> {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
@@ -192,13 +209,73 @@ public class CarouselActivity extends AppCompatActivity {
                     boolean tap = Math.abs(e.getX() - downX) < slop
                             && Math.abs(e.getY() - downY) < slop
                             && SystemClock.uptimeMillis() - downAt < TAP_MAX_MS;
-                    if (tap) togglePause(true);
+                    if (tap) toggleControls();
                     break;
                 default:
                     break;
             }
             return false;
         });
+    }
+
+    // ---------------- 控制层显隐 ----------------
+
+    private void showControls() {
+        controlsVisible = true;
+        bar.setVisibility(View.VISIBLE);
+        fab.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideControlsTask);
+        handler.postDelayed(hideControlsTask, CONTROL_AUTO_HIDE_MS);
+    }
+
+    private void hideControls() {
+        controlsVisible = false;
+        bar.setVisibility(View.GONE);
+        fab.setVisibility(View.GONE);
+    }
+
+    private void toggleControls() {
+        if (controlsVisible) hideControls();
+        else showControls();
+    }
+
+    /** 浮窗菜单：返回上一页 / 刷新 / 回首页 / 暂停·继续 / 设置。 */
+    private void showFabMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add(0, 1, 1, R.string.main_menu_back);
+        menu.getMenu().add(0, 2, 2, R.string.main_menu_refresh);
+        menu.getMenu().add(0, 3, 3, R.string.main_menu_home);
+        menu.getMenu().add(0, 4, 4, paused ? R.string.carousel_menu_resume : R.string.carousel_menu_pause);
+        menu.getMenu().add(0, 5, 5, R.string.main_menu_settings);
+
+        menu.setOnMenuItemClickListener(item -> {
+            WebView wv = currentWebView();
+            switch (item.getItemId()) {
+                case 1:
+                    if (wv != null && wv.canGoBack()) wv.goBack();
+                    return true;
+                case 2:
+                    if (wv != null) wv.reload();
+                    return true;
+                case 3:
+                    finish();
+                    return true;
+                case 4:
+                    togglePause(false);
+                    return true;
+                case 5:
+                    startActivity(new Intent(this, SettingsActivity.class));
+                    return true;
+                default:
+                    return false;
+            }
+        });
+        menu.setOnDismissListener(m -> {
+            if (controlsVisible) handler.postDelayed(hideControlsTask, CONTROL_AUTO_HIDE_MS);
+        });
+
+        handler.removeCallbacks(hideControlsTask);
+        menu.show();
     }
 
     // ---------------- 轮播 ----------------
@@ -266,6 +343,7 @@ public class CarouselActivity extends AppCompatActivity {
     protected void onPause() {
         super.onPause();
         handler.removeCallbacks(nextTask);
+        handler.removeCallbacks(hideControlsTask);
         if (countdown != null) countdown.cancel();
     }
 
